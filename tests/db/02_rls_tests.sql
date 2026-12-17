@@ -88,8 +88,8 @@ select tap.expect_err('A cannot change sender_id',  $$update public.messages set
 select tap.expect_err('A cannot move message to another couple', $$update public.messages set couple_id='c2c2c2c2-0000-0000-0000-000000000002' where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
 select tap.expect_err('A cannot change created_at', $$update public.messages set created_at = now() - interval '1 year' where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
 select tap.expect_err('A cannot change reply_to_id after sending', $$update public.messages set reply_to_id='00000000-0000-0000-0000-0000000000b1' where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
-select tap.expect_err('empty edit is rejected', $$update public.messages set body='' where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_body_len_check%');
-select tap.expect_err('3001-character edit is rejected', $$update public.messages set body=repeat('x',3001) where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_body_len_check%');
+select tap.expect_err('empty edit is rejected', $$update public.messages set body='' where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_body_check%');
+select tap.expect_err('3001-character edit is rejected', $$update public.messages set body=repeat('x',3001) where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_body_check%');
 select tap.expect_err('hard DELETE is not allowed', $$delete from public.messages where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
 
 -- reads: own message cannot be marked read
@@ -150,14 +150,21 @@ select tap.expect_err('receipts cannot be deleted', $$delete from public.message
 -- Bob's soft delete + dependent reply
 select tap.expect_rows('B can soft-delete own message',
   $$update public.messages set deleted_at = '2000-01-01' where id='00000000-0000-0000-0000-0000000000b2'$$, 1);
-select tap.check('soft delete wipes the text and uses the server clock',
-  (select body = '' and deleted_at > now() - interval '1 minute' from public.messages where id='00000000-0000-0000-0000-0000000000b2'));
+select tap.check('soft delete KEEPS the text in the database and uses the server clock',
+  (select body = 'replying' and deleted_at > now() - interval '1 minute' from public.messages where id='00000000-0000-0000-0000-0000000000b2'));
 select tap.expect_err('deleted message cannot be edited', $$update public.messages set body='back' where id='00000000-0000-0000-0000-0000000000b2'$$, '%deleted message cannot be changed%');
 select tap.expect_err('deleted message cannot be restored', $$update public.messages set deleted_at=null where id='00000000-0000-0000-0000-0000000000b2'$$, '%deleted message cannot be changed%');
 
 -- A reply to a deleted message is still allowed and keeps its link (reply UI shows "deleted message")
 select tap.expect_rows('B can still reply to a deleted message',
   $$insert into public.messages (id, couple_id, sender_id, body, reply_to_id) values ('00000000-0000-0000-0000-0000000000b3','c1c1c1c1-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-00000000000b','reply to deleted','00000000-0000-0000-0000-0000000000b2')$$, 1);
+
+-- edit history (archive of old versions)
+select tap.check('old version of an edited message is archived and visible to the partner',
+  (select count(*) = 1 and min(old_body) = 'hello from A' from public.message_edits where message_id='00000000-0000-0000-0000-0000000000a2'));
+select tap.expect_err('clients cannot write the archive', $$insert into public.message_edits (message_id, couple_id, old_body) values ('00000000-0000-0000-0000-0000000000a2','c1c1c1c1-0000-0000-0000-000000000001','forged')$$, 'permission denied%');
+select tap.expect_err('clients cannot alter the archive', $$update public.message_edits set old_body='forged'$$, 'permission denied%');
+select tap.expect_err('clients cannot delete from the archive', $$delete from public.message_edits$$, 'permission denied%');
 
 -- partner visibility (new policy) stays inside the couple
 select tap.expect_count('B sees both members of own couple (self + partner)', 'select 1 from public.couple_members', 2);
@@ -174,6 +181,7 @@ reset role;
 set role authenticated;
 select tap.login('cccccccc-0000-0000-0000-00000000000c');
 select tap.expect_count('outsider sees 0 messages',  'select 1 from public.messages', 0);
+select tap.expect_count('outsider sees 0 edit-history rows', 'select 1 from public.message_edits', 0);
 select tap.expect_count('outsider sees 0 receipts',  'select 1 from public.message_reads', 0);
 select tap.expect_count('outsider sees 0 last-seen rows', 'select 1 from public.member_presence', 0);
 select tap.expect_count('outsider sees 0 couples', 'select 1 from public.couples', 0);
@@ -210,6 +218,14 @@ select tap.expect_err('anon cannot read receipts', 'select 1 from public.message
 select tap.expect_err('anon cannot read last-seen', 'select 1 from public.member_presence', 'permission denied%');
 select tap.expect_err('anon cannot call touch_last_seen', 'select public.touch_last_seen()', 'permission denied%');
 reset role;
+
+-- ============================ FOREVER (superuser) =============================
+select tap.expect_err('even the database owner cannot delete a message', $$delete from public.messages where id='00000000-0000-0000-0000-0000000000a1'$$, '%keeps everything forever%');
+select tap.expect_err('nobody can delete a whole couple (cascade is refused)', $$delete from public.couples where id='c1c1c1c1-0000-0000-0000-000000000001'$$, '%keeps everything forever%');
+select tap.expect_err('nobody can delete an account that owns messages', $$delete from auth.users where id='aaaaaaaa-0000-0000-0000-00000000000a'$$, '%keeps everything forever%');
+select tap.expect_err('edit archive cannot be deleted', $$delete from public.message_edits$$, '%keeps everything forever%');
+select tap.check('no policy lets clients delete stored photos/videos', (select count(*) = 0 from pg_policies where schemaname='storage' and tablename='objects' and cmd='DELETE'));
+select tap.check('all messages still exist at the end', (select count(*) >= 5 from public.messages));
 
 -- ================================= REPORT =====================================
 \echo

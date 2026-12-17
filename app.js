@@ -561,6 +561,36 @@ async function submitGift(event) {
   } catch (e) { toast(friendlyError(e)); } finally { button.disabled = false; }
 }
 
+/* ------------------------------------------------------------------ backup */
+// A copy of everything the two of you wrote, as one file you can keep anywhere.
+async function fetchAll(table, orderCol) {
+  const out = []; const step = 1000;
+  for (let from = 0; ; from += step) {
+    let q = appState.supabase.from(table).select("*").eq("couple_id", appState.coupleId);
+    if (orderCol) q = q.order(orderCol, { ascending: true });
+    const { data, error } = await q.range(from, from + step - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < step) break;
+  }
+  return out;
+}
+async function exportStory() {
+  const btn = $("export-btn"); btn.disabled = true; toast(t("export.working"));
+  try {
+    const tables = ["messages", "posts", "special_dates", "gifts"];
+    if (appState.upgrade) tables.push("message_edits");
+    const result = { app: "My Love", exported_at: new Date().toISOString(), couple_id: appState.coupleId,
+      members: [{ user_id: me(), name: appState.profile?.display_name }, appState.partner && { user_id: appState.partner.user_id, name: appState.partner.display_name }].filter(Boolean) };
+    for (const name of tables) result[name] = await fetchAll(name, name === "message_edits" ? "changed_at" : "created_at");
+    const blob = new Blob([JSON.stringify(result, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `my-love-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(t("export.done"));
+  } catch (e) { toast(friendlyError(e)); } finally { btn.disabled = false; }
+}
+
 /* ---------------------------------------------------------------- language */
 function renderAuthMode() {
   const signup = appState.authMode === "signup";
@@ -614,6 +644,8 @@ function bindUI() {
   $("post-file").addEventListener("change", e => $("post-file-name").textContent = e.target.files[0]?.name || "");
   document.querySelectorAll('input[name="gift-type"]').forEach(r => r.addEventListener("change", () => { const needs = r.value === "media" && r.checked; $("gift-file-label").classList.toggle("hidden", !needs); }));
   $("profile-chip").addEventListener("click", () => toast(t("profile.signedInAs", { email: appState.user?.email || t("me.default") })));
+
+  $("export-btn").addEventListener("click", exportStory);
 
   // language
   const toggleLang = () => setLang(getLang() === "en" ? "fa" : "en");

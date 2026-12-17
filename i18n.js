@@ -58,7 +58,7 @@ const STRINGS = {
     "chat.replyingTo": "Replying to {name}", "chat.editingMsg": "Editing message",
     "chat.cancel": "Cancel", "chat.you": "You", "chat.partner": "Your love", "chat.actions": "Message actions",
     "chat.confirmTitle": "Delete this message?",
-    "chat.confirmText": "It will disappear for both of you and can't be brought back.",
+    "chat.confirmText": "It will be hidden from the chat for both of you. (A safe copy stays in your archive.)",
     "chat.sent": "Sent", "chat.read": "Read",
     "chat.notLoaded": "The original message isn't loaded here.",
     "chat.updated": "Message updated", "chat.removed": "Message deleted",
@@ -91,6 +91,7 @@ const STRINGS = {
     "gifts.byYou": "Sent by you", "gifts.forYou": "A gift for you",
     "gifts.needMedia": "Choose a photo or video for this gift.", "gifts.sent": "Your little gift has been sent. ♡",
     "footer.text": "made for two, kept with care",
+    "export.btn": "Download a backup of our story", "export.done": "Backup downloaded. Keep it somewhere safe. ♡", "export.working": "Preparing your backup…",
     "upload.tooBig": "Please choose a file smaller than 50 MB.", "upload.type": "Only images and videos are supported.",
     "err.generic": "Something went wrong. Please try again.",
     "err.network": "Can't reach the server. Check your connection."
@@ -148,7 +149,7 @@ const STRINGS = {
     "chat.replyingTo": "پاسخ به {name}", "chat.editingMsg": "ویرایش پیام",
     "chat.cancel": "انصراف", "chat.you": "شما", "chat.partner": "عزیزتان", "chat.actions": "عملیات پیام",
     "chat.confirmTitle": "این پیام حذف شود؟",
-    "chat.confirmText": "پیام برای هر دوی شما ناپدید می‌شود و بازگشتی ندارد.",
+    "chat.confirmText": "پیام از گفتگو برای هر دوی شما پنهان می‌شود. (یک نسخه امن در آرشیو شما می‌ماند.)",
     "chat.sent": "ارسال‌شده", "chat.read": "خوانده‌شده",
     "chat.notLoaded": "پیام اصلی در این فهرست بارگذاری نشده است.",
     "chat.updated": "پیام ویرایش شد", "chat.removed": "پیام حذف شد",
@@ -181,6 +182,7 @@ const STRINGS = {
     "gifts.byYou": "ارسال‌شده توسط شما", "gifts.forYou": "یک هدیه برای شما",
     "gifts.needMedia": "برای این هدیه عکس یا ویدئو انتخاب کنید.", "gifts.sent": "هدیه کوچکتان ارسال شد. ♡",
     "footer.text": "ساخته‌شده برای دو نفر، نگه‌داری‌شده با مراقبت",
+    "export.btn": "دانلود پشتیبانِ داستان ما", "export.done": "پشتیبان دانلود شد. آن را جای امنی نگه دارید. ♡", "export.working": "در حال آماده‌سازی پشتیبان…",
     "upload.tooBig": "لطفاً فایلی کوچک‌تر از ۵۰ مگابایت انتخاب کنید.", "upload.type": "فقط عکس و ویدئو پشتیبانی می‌شود.",
     "err.generic": "مشکلی پیش آمد. لطفاً دوباره تلاش کنید.",
     "err.network": "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید."

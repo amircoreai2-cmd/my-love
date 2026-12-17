@@ -30,6 +30,7 @@ class Query {
   in(col, val) { this.q.filters.push(["in", col, val]); return this; }
   order(col, o) { this.q.order = [col, o?.ascending !== false]; return this; }
   limit(n) { this.q.limit = n; return this; }
+  range(a, b) { this.q.range = [a, b]; return this; }
   single() { this.q.single = true; return this; }
   maybeSingle() { this.q.maybe = true; return this; }
   then(res, rej) { return window.__rpc(JSON.stringify({ type: "query", q: this.q })).then(r => { const o = JSON.parse(r); return o.error ? { data: null, error: { message: o.error } } : { data: o.data, error: null }; }).then(res, rej); }

@@ -4,8 +4,9 @@
 -- WHAT YOU KEEP : every message (including edited text) and every other table.
 -- WHAT YOU LOSE : edit marks, reply links, read receipts and last-seen times
 --                 (the data that only exists because of this upgrade).
--- Messages that were deleted with the new feature get the text "[deleted]"
--- so that the original 1..3000 character rule can be restored.
+-- The edit archive table (message_edits) is KEPT on purpose: it holds old versions of messages.
+-- NOTE: messages that were "deleted" with the new feature keep their text, so the old version
+-- of the app will show them again.
 -- Runs in one transaction.
 
 begin;
@@ -30,6 +31,29 @@ begin
   end if;
 end $$;
 
+-- Forever-protection (the edit archive table stays; only its triggers go)
+do $$
+declare t text;
+begin
+  foreach t in array array['messages','posts','gifts','special_dates','message_edits'] loop
+    execute format('drop trigger if exists keep_forever on public.%I', t);
+  end loop;
+  if to_regclass('storage.objects') is not null then
+    execute 'drop policy if exists "couple members delete own media" on storage.objects';
+    execute $p$
+      create policy "couple members delete own media" on storage.objects
+      for delete to authenticated using (
+        bucket_id = 'couple-media' and
+        owner_id = (select auth.uid()::text) and
+        exists (select 1 from public.couple_members m where m.couple_id::text = (storage.foldername(name))[1] and m.user_id = (select auth.uid()))
+      )
+    $p$;
+  end if;
+end $$;
+drop trigger if exists messages_log_edit on public.messages;
+drop function if exists public.messages_log_edit();
+drop function if exists public.forbid_delete();
+
 -- Partner visibility
 drop policy if exists "members read couple members" on public.couple_members;
 drop function if exists public.current_couple_id();
@@ -50,11 +74,7 @@ drop trigger if exists messages_guard_update on public.messages;
 drop function if exists public.messages_guard_insert();
 drop function if exists public.messages_guard_update();
 
--- Messages: restore the original body rule, then drop the new columns
-alter table public.messages drop constraint if exists messages_body_len_check;
-update public.messages set body = '[deleted]' where char_length(body) = 0;
-alter table public.messages add constraint messages_body_check check (char_length(body) between 1 and 3000);
-
+-- Messages: drop the new columns
 drop index if exists public.messages_reply_to_idx;
 alter table public.messages
   drop column if exists reply_to_id,

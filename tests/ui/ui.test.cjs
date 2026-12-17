@@ -18,7 +18,7 @@ const USERS = { alice: { id: "u-alice", email: "alice@test", name: "Alice" }, bo
 function makeBackend({ upgrade = true } = {}) {
   const db = { messages: [], message_reads: [], member_presence: [], couple_members: [
     { couple_id: COUPLE, user_id: USERS.alice.id, display_name: "Alice" }, { couple_id: COUPLE, user_id: USERS.bob.id, display_name: "Bob" }
-  ], posts: [], special_dates: [], gifts: [] };
+  ], posts: [], special_dates: [], gifts: [], message_edits: [] };
   const clients = [];            // { page, user }
   const presence = new Map();    // topic -> Map(key -> meta[])
   let clock = Date.now();
@@ -38,6 +38,7 @@ function makeBackend({ upgrade = true } = {}) {
       let out = rows.filter(match);
       if (q.order) out = [...out].sort((a, b) => (a[q.order[0]] < b[q.order[0]] ? -1 : 1) * (q.order[1] ? 1 : -1));
       if (q.limit) out = out.slice(0, q.limit);
+      if (q.range) out = out.slice(q.range[0], q.range[1] + 1);
       if (q.maybe) return { data: out[0] || null };
       return { data: out };
     }
@@ -57,8 +58,8 @@ function makeBackend({ upgrade = true } = {}) {
       for (const r of targets) {
         if (q.table === "messages") {
           if (r.deleted_at) return { error: "A deleted message cannot be changed." };
-          if (q.row.deleted_at) { r.deleted_at = tick(); r.body = ""; }
-          else if (q.row.body !== undefined && q.row.body !== r.body) { r.body = q.row.body; r.edited_at = tick(); }
+          if (q.row.deleted_at) { r.deleted_at = tick(); }   // the real database keeps the text
+          else if (q.row.body !== undefined && q.row.body !== r.body) { db.message_edits.push({ id: crypto.randomUUID(), message_id: r.id, couple_id: r.couple_id, old_body: r.body, changed_at: tick() }); r.body = q.row.body; r.edited_at = tick(); }
         } else Object.assign(r, q.row);
         await push({ kind: "pg", table: q.table, eventType: "UPDATE", new: { ...r }, couple_id: r.couple_id });
       }
@@ -234,8 +235,17 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
   check("A: message turns into a 'deleted' note", await until(async () => (await A.page.locator("#messages-list .message.deleted").count()) === 1));
   check("B: deletion syncs in real time", await until(async () => (await Bo.page.locator("#messages-list .message.deleted").count()) === 1));
   check("deleted text is gone from the page for B", !(await Bo.page.content()).includes('class="msg-text">hello Bob, my love'));
+  check("deleted message text is still stored in the database (nothing is lost)", be.db.messages.some(m => m.body === "hello Bob, my love" && m.deleted_at));
+  check("the old version of the edited message is archived", be.db.message_edits.some(e => e.old_body === "hello Bob"));
   check("the reply is still shown and its quote says the original was deleted", (await Bo.page.locator(".reply-quote.is-deleted span", { hasText: "This message was deleted" }).count()) === 1);
   check("deleted message has no action menu", (await Bo.page.locator("#messages-list .message.deleted .msg-more").count()) === 0);
+
+  // 8b. backup file
+  const [dl] = await Promise.all([A.page.waitForEvent("download"), A.page.click("#export-btn")]);
+  const saved = JSON.parse(fs.readFileSync(await dl.path(), "utf8"));
+  check("backup file downloads with a dated name", /^my-love-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()));
+  check("backup holds every message, including the deleted one's text", saved.messages.length === be.db.messages.length && saved.messages.some(m => m.body === "hello Bob, my love" && m.deleted_at));
+  check("backup holds the edit history", saved.message_edits.some(e => e.old_body === "hello Bob"));
 
   // 9. reload keeps everything
   await Bo.page.reload(); await Bo.page.waitForSelector("#main-view:not(.hidden)"); await openChat(Bo);

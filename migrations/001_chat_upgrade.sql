@@ -3,6 +3,7 @@
 --
 -- SAFE TO RUN ON AN EXISTING DATABASE:
 --   * additive only (new columns / tables / policies / functions); no table or row is dropped
+--   * after it, NOTHING can be deleted any more (messages, memories, gifts, dates, photos): see 2b
 --   * idempotent (can be run more than once)
 --   * runs in one transaction: if anything fails, nothing is applied
 -- Undo with: migrations/001_chat_upgrade_rollback.sql
@@ -21,32 +22,8 @@ alter table public.messages
 create index if not exists messages_reply_to_idx
   on public.messages(reply_to_id) where reply_to_id is not null;
 
--- The original rule (body 1..3000 chars) is replaced by an equivalent one that
--- additionally lets a soft-deleted message carry an empty body.
-do $$
-declare c record;
-begin
-  for c in
-    select conname from pg_constraint
-    where conrelid = 'public.messages'::regclass
-      and contype = 'c'
-      and conname <> 'messages_body_len_check'
-      and pg_get_constraintdef(oid) ilike '%char_length(body)%'
-  loop
-    execute format('alter table public.messages drop constraint %I', c.conname);
-  end loop;
-
-  if not exists (
-    select 1 from pg_constraint
-    where conrelid = 'public.messages'::regclass and conname = 'messages_body_len_check'
-  ) then
-    alter table public.messages add constraint messages_body_len_check check (
-      (deleted_at is null     and char_length(body) between 1 and 3000)
-      or
-      (deleted_at is not null and char_length(body) = 0)
-    );
-  end if;
-end $$;
+-- The original rule (body must be 1..3000 characters) is deliberately left as it is:
+-- a deleted message keeps its text in the database (see section 2), so nothing is ever lost.
 
 -- ---------------------------------------------------------------------------
 -- 2. messages: validation done in the database (cannot be bypassed from the browser)
@@ -87,9 +64,9 @@ begin
   end if;
 
   if new.deleted_at is not null then
-    -- soft delete: server clock, text wiped, edit mark untouched
+    -- soft delete: server clock; the TEXT IS KEPT (the app only hides it), edit mark untouched
     new.deleted_at := now();
-    new.body       := '';
+    new.body       := old.body;
     new.edited_at  := old.edited_at;
   elsif new.body is distinct from old.body then
     new.edited_at := now();            -- server clock, cannot be forged
@@ -107,6 +84,64 @@ for each row execute function public.messages_guard_insert();
 drop trigger if exists messages_guard_update on public.messages;
 create trigger messages_guard_update before update on public.messages
 for each row execute function public.messages_guard_update();
+
+-- ---------------------------------------------------------------------------
+-- 2b. "Forever": nothing is ever lost
+--     * every previous version of an edited message is archived (message_edits)
+--     * rows of messages / posts / gifts / special_dates can never be deleted,
+--       not by the app, not by SQL, not by a cascade (a trigger refuses it)
+--     * photos and videos cannot be deleted through the app either
+-- ---------------------------------------------------------------------------
+create table if not exists public.message_edits (
+  id         uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.messages(id),
+  couple_id  uuid not null references public.couples(id),
+  old_body   text not null,
+  changed_at timestamptz not null default now()
+);
+create index if not exists message_edits_message_idx on public.message_edits(message_id, changed_at);
+create index if not exists message_edits_couple_idx  on public.message_edits(couple_id);
+alter table public.message_edits enable row level security;
+
+drop policy if exists "members read edit history" on public.message_edits;
+create policy "members read edit history" on public.message_edits
+for select to authenticated using (
+  exists (select 1 from public.couple_members m where m.couple_id = message_edits.couple_id and m.user_id = (select auth.uid()))
+);
+grant select on public.message_edits to authenticated;   -- read only: the archive is written by the trigger below
+
+create or replace function public.messages_log_edit()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.body is distinct from old.body then
+    insert into public.message_edits(message_id, couple_id, old_body) values (old.id, old.couple_id, old.body);
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists messages_log_edit on public.messages;
+create trigger messages_log_edit after update on public.messages
+for each row execute function public.messages_log_edit();
+
+create or replace function public.forbid_delete()
+returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  raise exception 'This space keeps everything forever: rows of % cannot be deleted.', tg_table_name using errcode = '42501';
+end;
+$$;
+do $$
+declare t text;
+begin
+  foreach t in array array['messages','posts','gifts','special_dates','message_edits'] loop
+    execute format('drop trigger if exists keep_forever on public.%I', t);
+    execute format('create trigger keep_forever before delete on public.%I for each row execute function public.forbid_delete()', t);
+  end loop;
+  if to_regclass('storage.objects') is not null then
+    execute 'drop policy if exists "couple members delete own media" on storage.objects';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- 3. messages: who may edit / delete
