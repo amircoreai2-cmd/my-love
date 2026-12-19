@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f8f1ed" />
   <meta name="description" content="A private little world for two." />
   <title>My Love — A little world for two</title>
+  <script>try{var l=localStorage.getItem("mylove.lang")||((navigator.language||"").toLowerCase().indexOf("fa")===0?"fa":"en");document.documentElement.lang=l;document.documentElement.dir=l==="fa"?"rtl":"ltr"}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
@@ -18,27 +19,28 @@
     <section id="auth-view" class="auth-shell">
       <div class="auth-art">
         <div class="auth-art-copy">
-          <span class="eyebrow">A PRIVATE LITTLE WORLD</span>
-          <h1>Somewhere<br><em>just for us.</em></h1>
-          <p>Two hearts. One little universe. A thousand moments worth keeping.</p>
-          <div class="art-caption"><span class="tiny-heart">♥</span> made for your story</div>
+          <span class="eyebrow" data-i18n="auth.artEyebrow">A PRIVATE LITTLE WORLD</span>
+          <h1 data-i18n-html="auth.artTitle">Somewhere<br><em>just for us.</em></h1>
+          <p data-i18n="auth.artText">Two hearts. One little universe. A thousand moments worth keeping.</p>
+          <div class="art-caption"><span class="tiny-heart">♥</span> <bdi data-i18n="auth.artCaption">made for your story</bdi></div>
         </div>
       </div>
       <div class="auth-panel">
+        <button id="auth-lang-toggle" class="lang-toggle auth-lang" type="button" data-i18n="lang.label" data-i18n-title="lang.switch" data-i18n-aria="lang.switch">فا</button>
         <div class="brand"><span class="brand-mark">m<span>♥</span></span><span>my love</span></div>
         <div class="auth-heading">
-          <span class="eyebrow">WELCOME TO YOUR SPACE</span>
-          <h2 id="auth-title">Come on in.</h2>
-          <p id="auth-subtitle">A softer place to keep your favorite person close.</p>
+          <span class="eyebrow" data-i18n="auth.eyebrow">WELCOME TO YOUR SPACE</span>
+          <h2 id="auth-title" data-i18n="auth.titleIn">Come on in.</h2>
+          <p id="auth-subtitle" data-i18n="auth.subtitleIn">A softer place to keep your favorite person close.</p>
         </div>
         <form id="auth-form" class="stack">
-          <label>Email address<input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
-          <label>Password<input id="auth-password" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters" required></label>
-          <label id="name-field" class="hidden">Your name<input id="auth-name" type="text" autocomplete="name" placeholder="How should we call you?"></label>
-          <button id="auth-submit" class="btn btn-primary" type="submit">Sign in <span>↗</span></button>
+          <label><bdi data-i18n="auth.email">Email address</bdi><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required dir="ltr"></label>
+          <label><bdi data-i18n="auth.password">Password</bdi><input id="auth-password" type="password" autocomplete="current-password" minlength="8" data-i18n-placeholder="auth.passwordPh" placeholder="At least 8 characters" required dir="ltr"></label>
+          <label id="name-field" class="hidden"><bdi data-i18n="auth.name">Your name</bdi><input id="auth-name" type="text" autocomplete="name" data-i18n-placeholder="auth.namePh" placeholder="How should we call you?"></label>
+          <button id="auth-submit" class="btn btn-primary" type="submit"><bdi id="auth-submit-text" data-i18n="auth.signIn">Sign in</bdi> <span>↗</span></button>
         </form>
-        <p class="auth-switch"><span id="auth-switch-label">New to My Love?</span> <button id="auth-switch" class="text-button" type="button">Create an account</button></p>
-        <p class="fine-print">A private space for two invited people. Please use an email you can access.</p>
+        <p class="auth-switch"><span id="auth-switch-label" data-i18n="auth.newTo">New to My Love?</span> <button id="auth-switch" class="text-button" type="button" data-i18n="auth.createLink">Create an account</button></p>
+        <p class="fine-print" data-i18n="auth.fine">A private space for two invited people. Please use an email you can access.</p>
         <div id="auth-message" class="notice hidden" role="status"></div>
       </div>
     </section>
@@ -46,115 +48,143 @@
     <section id="setup-view" class="setup-shell hidden">
       <div class="setup-card">
         <div class="brand"><span class="brand-mark">m<span>♥</span></span><span>my love</span></div>
-        <span class="eyebrow">YOUR LITTLE UNIVERSE</span>
-        <h2>Let's make it yours.</h2>
-        <p class="muted">Your account is ready. To keep this space private, the two accounts need to be connected to the same couple space by the owner in the database setup step.</p>
-        <div class="setup-note"><strong>One-time setup</strong><br>Follow the README to create your private couple and connect both accounts. Then refresh this page.</div>
-        <button id="setup-refresh" class="btn btn-primary" type="button">I've connected our accounts · Refresh</button>
-        <button id="setup-signout" class="text-button" type="button">Sign out</button>
+        <span class="eyebrow" data-i18n="setup.eyebrow">YOUR LITTLE UNIVERSE</span>
+        <h2 data-i18n="setup.title">Let's make it yours.</h2>
+        <p class="muted" data-i18n="setup.text">Your account is ready. To keep this space private, the two accounts need to be connected to the same couple space by the owner in the database setup step.</p>
+        <div class="setup-note"><strong data-i18n="setup.noteTitle">One-time setup</strong><br><span data-i18n="setup.note">Follow the README to create your private couple and connect both accounts. Then refresh this page.</span></div>
+        <button id="setup-refresh" class="btn btn-primary" type="button" data-i18n="setup.refresh">I've connected our accounts · Refresh</button>
+        <button id="setup-signout" class="text-button" type="button" data-i18n="setup.signOut">Sign out</button>
       </div>
     </section>
 
     <section id="main-view" class="app-shell hidden">
       <aside class="sidebar">
         <div class="brand side-brand"><span class="brand-mark">m<span>♥</span></span><span>my love</span></div>
-        <div class="side-label">YOUR LITTLE WORLD</div>
+        <div class="side-label" data-i18n="side.label">YOUR LITTLE WORLD</div>
         <nav class="nav-list" aria-label="Main navigation">
-          <button class="nav-item active" data-page="home"><span>⌂</span> Home</button>
-          <button class="nav-item" data-page="chat"><span>♡</span> Our chat <i id="chat-dot" class="nav-dot hidden"></i></button>
-          <button class="nav-item" data-page="memories"><span>▧</span> Memories</button>
-          <button class="nav-item" data-page="dates"><span>◷</span> Special dates</button>
-          <button class="nav-item" data-page="gifts"><span>✧</span> Little gifts</button>
+          <button class="nav-item active" data-page="home"><span>⌂</span> <bdi data-i18n="nav.home">Home</bdi></button>
+          <button class="nav-item" data-page="chat"><span>♡</span> <bdi data-i18n="nav.chat">Our chat</bdi> <i id="chat-dot" class="nav-dot hidden"></i></button>
+          <button class="nav-item" data-page="memories"><span>▧</span> <bdi data-i18n="nav.memories">Memories</bdi></button>
+          <button class="nav-item" data-page="dates"><span>◷</span> <bdi data-i18n="nav.dates">Special dates</bdi></button>
+          <button class="nav-item" data-page="gifts"><span>✧</span> <bdi data-i18n="nav.gifts">Little gifts</bdi></button>
         </nav>
         <div class="sidebar-bottom">
-          <div class="mini-profile"><div class="avatar" id="side-avatar">Y</div><div><strong id="side-name">Your space</strong><small>together, always</small></div></div>
-          <button id="signout" class="signout">Sign out ↗</button>
+          <div class="mini-profile"><div class="avatar" id="side-avatar">Y</div><div><strong id="side-name">Your space</strong><small data-i18n="side.tagline">together, always</small></div></div>
+          <button id="signout" class="signout" data-i18n="side.signOut">Sign out ↗</button>
         </div>
       </aside>
 
       <div class="main-column">
         <header class="topbar">
           <div><span class="eyebrow" id="top-eyebrow">A LITTLE HELLO</span><h2 id="page-title">Our little world</h2></div>
-          <div class="top-actions"><span class="today" id="today-label"></span><button id="profile-chip" class="profile-chip" type="button"><span class="avatar small" id="top-avatar">Y</span><span id="top-name">You</span></button></div>
+          <div class="top-actions"><span class="today" id="today-label"></span><button id="lang-toggle" class="lang-toggle" type="button" data-i18n="lang.label" data-i18n-title="lang.switch" data-i18n-aria="lang.switch">فا</button><button id="profile-chip" class="profile-chip" type="button"><span class="avatar small" id="top-avatar">Y</span><span id="top-name">You</span></button></div>
         </header>
 
         <section id="page-home" class="page active">
           <div class="hero-card">
             <div class="hero-content">
-              <span class="eyebrow light">A SPACE THAT BELONGS TO BOTH OF YOU</span>
-              <h1>Life is sweeter<br><em>with you in it.</em></h1>
-              <p>Keep the little things. Celebrate the big ones. Make this space your own.</p>
-              <button class="btn btn-light" data-go="memories">Save a moment <span>↗</span></button>
+              <span class="eyebrow light" data-i18n="hero.eyebrow">A SPACE THAT BELONGS TO BOTH OF YOU</span>
+              <h1 data-i18n-html="hero.title">Life is sweeter<br><em>with you in it.</em></h1>
+              <p data-i18n="hero.text">Keep the little things. Celebrate the big ones. Make this space your own.</p>
+              <button class="btn btn-light" data-go="memories"><bdi data-i18n="hero.btn">Save a moment</bdi> <span>↗</span></button>
             </div>
-            <div class="hero-stamp"><span>YOU</span><b>+</b><span>ME</span><small>our favorite story</small></div>
+            <div class="hero-stamp"><span data-i18n="hero.you">YOU</span><b>+</b><span data-i18n="hero.me">ME</span><small data-i18n="hero.story">our favorite story</small></div>
           </div>
-          <div class="section-heading"><div><span class="eyebrow">COUNTING THE LITTLE MOMENTS</span><h3>Coming up for us</h3></div><button class="quiet-button" data-go="dates">All dates ↗</button></div>
-          <div id="home-countdowns" class="countdown-grid"><div class="empty-card">Your special dates will bloom here.</div></div>
-          <div class="section-heading"><div><span class="eyebrow">A FEW RECENT CHAPTERS</span><h3>Little memories</h3></div><button class="quiet-button" data-go="memories">See all ↗</button></div>
-          <div id="home-memories" class="memory-grid"><div class="empty-card">Your first memories are waiting.</div></div>
+          <div class="section-heading"><div><span class="eyebrow" data-i18n="home.upEyebrow">COUNTING THE LITTLE MOMENTS</span><h3 data-i18n="home.upTitle">Coming up for us</h3></div><button class="quiet-button" data-go="dates" data-i18n="home.allDates">All dates ↗</button></div>
+          <div id="home-countdowns" class="countdown-grid"><div class="empty-card" data-i18n="home.datesEmpty">Your special dates will bloom here.</div></div>
+          <div class="section-heading"><div><span class="eyebrow" data-i18n="home.memEyebrow">A FEW RECENT CHAPTERS</span><h3 data-i18n="home.memTitle">Little memories</h3></div><button class="quiet-button" data-go="memories" data-i18n="home.seeAll">See all ↗</button></div>
+          <div id="home-memories" class="memory-grid"><div class="empty-card" data-i18n="home.memEmpty">Your first memories are waiting.</div></div>
         </section>
 
         <section id="page-chat" class="page">
           <div class="chat-layout">
-            <div class="chat-intro"><span class="eyebrow">JUST BETWEEN US</span><h3>Say it here.</h3><p>Little updates, long thoughts, or just a hello.</p></div>
+            <div class="chat-intro"><span class="eyebrow" data-i18n="chat.eyebrow">JUST BETWEEN US</span><h3 data-i18n="chat.heading">Say it here.</h3><p data-i18n="chat.intro">Little updates, long thoughts, or just a hello.</p></div>
             <div class="chat-card">
-              <div class="chat-header"><div class="avatar">♥</div><div><strong>Our private conversation</strong><small>Only the two of you belong here</small></div><span class="online-pill">PRIVATE</span></div>
-              <div id="messages-list" class="messages-list"><div class="empty-state">Your conversation starts with a hello. ♡</div></div>
-              <form id="message-form" class="composer"><input id="message-input" aria-label="Write a message" placeholder="Write something lovely..." maxlength="3000"><button class="send-button" type="submit" aria-label="Send message">↗</button></form>
-              <div class="composer-foot">A little kindness looks good on you.</div>
+              <div class="chat-header">
+                <div class="avatar">♥</div>
+                <div class="chat-head-text"><strong data-i18n="chat.title">Our private conversation</strong><small id="partner-status" class="partner-status" aria-live="polite"><i id="status-dot" class="status-dot hidden"></i><bdi id="partner-status-text">Only the two of you belong here</bdi></small></div>
+                <span class="online-pill" data-i18n="chat.private">PRIVATE</span>
+              </div>
+              <div class="messages-wrap">
+                <div id="messages-list" class="messages-list"><div class="empty-state" data-i18n="chat.empty">Your conversation starts with a hello. ♡</div></div>
+                <button id="jump-bottom" class="jump-bottom hidden" type="button" data-i18n-aria="chat.jumpBottom" data-i18n-title="chat.jumpBottom" aria-label="Jump to the latest message"><span aria-hidden="true">↓</span><i id="jump-badge" class="jump-badge hidden"></i></button>
+              </div>
+              <div id="composer-context" class="composer-context hidden">
+                <span class="ctx-bar" aria-hidden="true"></span>
+                <button type="button" id="ctx-body" class="ctx-body"><strong id="ctx-title"></strong><span id="ctx-text"></span></button>
+                <button type="button" id="ctx-cancel" class="ctx-cancel" data-i18n-aria="chat.cancel" data-i18n-title="chat.cancel" aria-label="Cancel">✕</button>
+              </div>
+              <div id="attach-preview" class="attach-preview hidden"></div>
+              <form id="message-form" class="composer">
+                <button id="attach-btn" class="attach-button hidden" type="button" data-i18n-aria="chat.attach" data-i18n-title="chat.attach" aria-label="Attach a photo or video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></svg></button>
+                <input id="chat-file" type="file" class="sr-only" tabindex="-1" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime">
+                <textarea id="message-input" rows="1" data-i18n-aria="chat.placeholder" aria-label="Write a message" data-i18n-placeholder="chat.placeholder" placeholder="Write something lovely..." maxlength="3000" autocomplete="off" dir="auto"></textarea>
+                <button class="send-button" type="submit" data-i18n-aria="chat.send" aria-label="Send message">↗</button>
+              </form>
+              <div class="composer-foot" data-i18n="chat.foot">A little kindness looks good on you.</div>
             </div>
           </div>
         </section>
 
         <section id="page-memories" class="page">
-          <div class="page-lead"><div><span class="eyebrow">COLLECT THE MOMENTS</span><h3>Our memory book</h3><p>One photo, one thought, one moment at a time.</p></div></div>
+          <div class="page-lead"><div><span class="eyebrow" data-i18n="mem.eyebrow">COLLECT THE MOMENTS</span><h3 data-i18n="mem.title">Our memory book</h3><p data-i18n="mem.sub">One photo, one thought, one moment at a time.</p></div></div>
           <form id="post-form" class="create-card">
-            <label class="sr-only" for="post-caption">Caption</label><textarea id="post-caption" rows="2" maxlength="800" placeholder="What should we remember about today?"></textarea>
-            <div class="form-bottom"><label class="upload-label">＋ Add a photo or video<input id="post-file" type="file" accept="image/*,video/*"></label><button class="btn btn-primary" type="submit">Save memory ↗</button></div>
+            <label class="sr-only" for="post-caption" data-i18n="mem.caption">Caption</label><textarea id="post-caption" rows="2" maxlength="800" data-i18n-placeholder="mem.placeholder" placeholder="What should we remember about today?"></textarea>
+            <div class="form-bottom"><label class="upload-label"><bdi data-i18n="mem.add">＋ Add a photo or video</bdi><input id="post-file" type="file" accept="image/*,video/*"></label><button class="btn btn-primary" type="submit" data-i18n="mem.save">Save memory ↗</button></div>
             <div id="post-file-name" class="file-hint"></div>
           </form>
-          <div id="memories-grid" class="memory-grid large-grid"><div class="empty-card">Your memory book is waiting for its first page.</div></div>
+          <div id="memories-grid" class="memory-grid large-grid"><div class="empty-card" data-i18n="mem.empty">Your memory book is waiting for its first page.</div></div>
         </section>
 
         <section id="page-dates" class="page">
-          <div class="page-lead"><div><span class="eyebrow">THE DAYS WE KEEP</span><h3>Our special dates</h3><p>Little reminders of the moments that mean everything.</p></div></div>
+          <div class="page-lead"><div><span class="eyebrow" data-i18n="dates.eyebrow">THE DAYS WE KEEP</span><h3 data-i18n="dates.title">Our special dates</h3><p data-i18n="dates.sub">Little reminders of the moments that mean everything.</p></div></div>
           <form id="event-form" class="create-card event-form">
-            <div class="form-row"><label>What are we celebrating?<input id="event-title" required maxlength="90" placeholder="Our anniversary"></label><label>When is it?<input id="event-date" type="date" required></label></div>
-            <label>A little note<input id="event-note" maxlength="180" placeholder="The day our story became ours..."></label>
-            <label class="upload-label">＋ Choose a cover photo<input id="event-file" type="file" accept="image/*"></label>
-            <button class="btn btn-primary" type="submit">Add special date ↗</button>
+            <div class="form-row"><label><bdi data-i18n="dates.what">What are we celebrating?</bdi><input id="event-title" required maxlength="90" data-i18n-placeholder="dates.whatPh" placeholder="Our anniversary"></label><label><bdi data-i18n="dates.when">When is it?</bdi><input id="event-date" type="date" required></label></div>
+            <label><bdi data-i18n="dates.note">A little note</bdi><input id="event-note" maxlength="180" data-i18n-placeholder="dates.notePh" placeholder="The day our story became ours..."></label>
+            <label class="upload-label"><bdi data-i18n="dates.cover">＋ Choose a cover photo</bdi><input id="event-file" type="file" accept="image/*"></label>
+            <button class="btn btn-primary" type="submit" data-i18n="dates.add">Add special date ↗</button>
           </form>
           <div id="dates-grid" class="countdown-grid"></div>
         </section>
 
         <section id="page-gifts" class="page">
-          <div class="page-lead"><div><span class="eyebrow">A LITTLE SOMETHING FOR YOU</span><h3>Send a little love</h3><p>Some gifts don't need wrapping.</p></div></div>
+          <div class="page-lead"><div><span class="eyebrow" data-i18n="gifts.eyebrow">A LITTLE SOMETHING FOR YOU</span><h3 data-i18n="gifts.title">Send a little love</h3><p data-i18n="gifts.sub">Some gifts don't need wrapping.</p></div></div>
           <form id="gift-form" class="create-card">
             <div class="gift-types">
-              <label class="gift-type"><input type="radio" name="gift-type" value="nickname" checked><span>♡</span><b>Sweet name</b><small>A special nickname</small></label>
-              <label class="gift-type"><input type="radio" name="gift-type" value="letter"><span>✉</span><b>Love note</b><small>A few heartfelt words</small></label>
-              <label class="gift-type"><input type="radio" name="gift-type" value="media"><span>✧</span><b>Photo / video</b><small>A memory to keep</small></label>
+              <label class="gift-type"><input type="radio" name="gift-type" value="nickname" checked><span>♡</span><b data-i18n="gifts.nick">Sweet name</b><small data-i18n="gifts.nickSub">A special nickname</small></label>
+              <label class="gift-type"><input type="radio" name="gift-type" value="letter"><span>✉</span><b data-i18n="gifts.letter">Love note</b><small data-i18n="gifts.letterSub">A few heartfelt words</small></label>
+              <label class="gift-type"><input type="radio" name="gift-type" value="media"><span>✧</span><b data-i18n="gifts.media">Photo / video</b><small data-i18n="gifts.mediaSub">A memory to keep</small></label>
             </div>
-            <label>Give your gift a title<input id="gift-title" required maxlength="90" placeholder="For my favorite person"></label>
-            <label>Your message<textarea id="gift-message" rows="3" maxlength="700" placeholder="A little something from my heart..."></textarea></label>
-            <label id="gift-file-label" class="upload-label hidden">＋ Add a photo or video<input id="gift-file" type="file" accept="image/*,video/*"></label>
-            <button class="btn btn-primary" type="submit">Send this little gift ♡</button>
+            <label><bdi data-i18n="gifts.giftTitle">Give your gift a title</bdi><input id="gift-title" required maxlength="90" data-i18n-placeholder="gifts.giftTitlePh" placeholder="For my favorite person"></label>
+            <label><bdi data-i18n="gifts.message">Your message</bdi><textarea id="gift-message" rows="3" maxlength="700" data-i18n-placeholder="gifts.messagePh" placeholder="A little something from my heart..."></textarea></label>
+            <label id="gift-file-label" class="upload-label hidden"><bdi data-i18n="gifts.addFile">＋ Add a photo or video</bdi><input id="gift-file" type="file" accept="image/*,video/*"></label>
+            <button class="btn btn-primary" type="submit" data-i18n="gifts.send">Send this little gift ♡</button>
           </form>
-          <div class="section-heading"><div><span class="eyebrow">KEPT WITH LOVE</span><h3>Our gift box</h3></div></div>
+          <div class="section-heading"><div><span class="eyebrow" data-i18n="gifts.boxEyebrow">KEPT WITH LOVE</span><h3 data-i18n="gifts.boxTitle">Our gift box</h3></div></div>
           <div id="gifts-grid" class="gift-grid"></div>
         </section>
 
-        <footer class="app-footer">made for two, kept with care <span>♥</span></footer>
+        <footer class="app-footer"><bdi data-i18n="footer.text">made for two, kept with care</bdi> <span>♥</span><br><button id="export-btn" class="text-button export-btn" type="button" data-i18n="export.btn">Download a backup of our story</button></footer>
       </div>
       <nav class="mobile-nav" aria-label="Mobile navigation">
-        <button class="active" data-page="home"><span>⌂</span><small>Home</small></button>
-        <button data-page="chat"><span>♡</span><small>Chat</small></button>
-        <button data-page="memories"><span>▧</span><small>Memories</small></button>
-        <button data-page="dates"><span>◷</span><small>Dates</small></button>
-        <button data-page="gifts"><span>✧</span><small>Gifts</small></button>
+        <button class="active" data-page="home"><span>⌂</span><small data-i18n="nav.home">Home</small></button>
+        <button data-page="chat"><span>♡</span><small data-i18n="mnav.chat">Chat</small></button>
+        <button data-page="memories"><span>▧</span><small data-i18n="nav.memories">Memories</small></button>
+        <button data-page="dates"><span>◷</span><small data-i18n="mnav.dates">Dates</small></button>
+        <button data-page="gifts"><span>✧</span><small data-i18n="mnav.gifts">Gifts</small></button>
       </nav>
     </section>
   </main>
+
+  <div id="msg-menu" class="msg-menu hidden" role="menu"></div>
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <h4 id="confirm-title" data-i18n="chat.confirmTitle">Delete this message?</h4>
+      <p data-i18n="chat.confirmText">It will disappear for both of you and can't be brought back.</p>
+      <div class="modal-actions"><button id="confirm-cancel" class="btn btn-ghost" type="button" data-i18n="chat.cancel">Cancel</button><button id="confirm-ok" class="btn btn-danger" type="button" data-i18n="chat.delete">Delete</button></div>
+    </div>
+  </div>
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true"><button id="lightbox-close" class="lightbox-close" type="button" data-i18n-aria="chat.close" aria-label="Close">✕</button><img id="lightbox-img" alt=""></div>
   <div id="toast" class="toast" role="status"></div>
   <script type="module" src="./app.js"></script>
 </body>
