@@ -120,6 +120,7 @@ begin
   return null;
 end;
 $$;
+revoke all on function public.messages_log_edit() from public, anon, authenticated;
 drop trigger if exists messages_log_edit on public.messages;
 create trigger messages_log_edit after update on public.messages
 for each row execute function public.messages_log_edit();
