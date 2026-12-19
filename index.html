@@ -105,13 +105,22 @@
                 <div class="chat-head-text"><strong data-i18n="chat.title">Our private conversation</strong><small id="partner-status" class="partner-status" aria-live="polite"><i id="status-dot" class="status-dot hidden"></i><bdi id="partner-status-text">Only the two of you belong here</bdi></small></div>
                 <span class="online-pill" data-i18n="chat.private">PRIVATE</span>
               </div>
-              <div id="messages-list" class="messages-list"><div class="empty-state" data-i18n="chat.empty">Your conversation starts with a hello. ♡</div></div>
+              <div class="messages-wrap">
+                <div id="messages-list" class="messages-list"><div class="empty-state" data-i18n="chat.empty">Your conversation starts with a hello. ♡</div></div>
+                <button id="jump-bottom" class="jump-bottom hidden" type="button" data-i18n-aria="chat.jumpBottom" data-i18n-title="chat.jumpBottom" aria-label="Jump to the latest message"><span aria-hidden="true">↓</span><i id="jump-badge" class="jump-badge hidden"></i></button>
+              </div>
               <div id="composer-context" class="composer-context hidden">
                 <span class="ctx-bar" aria-hidden="true"></span>
                 <button type="button" id="ctx-body" class="ctx-body"><strong id="ctx-title"></strong><span id="ctx-text"></span></button>
                 <button type="button" id="ctx-cancel" class="ctx-cancel" data-i18n-aria="chat.cancel" data-i18n-title="chat.cancel" aria-label="Cancel">✕</button>
               </div>
-              <form id="message-form" class="composer"><input id="message-input" data-i18n-aria="chat.placeholder" aria-label="Write a message" data-i18n-placeholder="chat.placeholder" placeholder="Write something lovely..." maxlength="3000" autocomplete="off"><button class="send-button" type="submit" data-i18n-aria="chat.send" aria-label="Send message">↗</button></form>
+              <div id="attach-preview" class="attach-preview hidden"></div>
+              <form id="message-form" class="composer">
+                <button id="attach-btn" class="attach-button hidden" type="button" data-i18n-aria="chat.attach" data-i18n-title="chat.attach" aria-label="Attach a photo or video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></svg></button>
+                <input id="chat-file" type="file" class="sr-only" tabindex="-1" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime">
+                <textarea id="message-input" rows="1" data-i18n-aria="chat.placeholder" aria-label="Write a message" data-i18n-placeholder="chat.placeholder" placeholder="Write something lovely..." maxlength="3000" autocomplete="off" dir="auto"></textarea>
+                <button class="send-button" type="submit" data-i18n-aria="chat.send" aria-label="Send message">↗</button>
+              </form>
               <div class="composer-foot" data-i18n="chat.foot">A little kindness looks good on you.</div>
             </div>
           </div>
@@ -175,6 +184,7 @@
       <div class="modal-actions"><button id="confirm-cancel" class="btn btn-ghost" type="button" data-i18n="chat.cancel">Cancel</button><button id="confirm-ok" class="btn btn-danger" type="button" data-i18n="chat.delete">Delete</button></div>
     </div>
   </div>
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true"><button id="lightbox-close" class="lightbox-close" type="button" data-i18n-aria="chat.close" aria-label="Close">✕</button><img id="lightbox-img" alt=""></div>
   <div id="toast" class="toast" role="status"></div>
   <script type="module" src="./app.js"></script>
 </body>

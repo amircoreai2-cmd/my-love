@@ -41,8 +41,11 @@ echo "old messages fingerprint: $BEFORE"
 step "4. Apply migration 001 (first run)"
 $PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && echo "ok"
 
-step "5. Apply migration 001 AGAIN (must be idempotent)"
-$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && echo "ok"
+step "4b. Apply migration 002 (media + reactions)"
+$PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && echo "ok"
+
+step "5. Apply BOTH migrations AGAIN (must be idempotent)"
+$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && echo "ok"
 
 step "6. Old data survived the upgrade unchanged?"
 AFTER="$($PSQL -At -c "select md5(string_agg(id::text||couple_id::text||sender_id::text||body||created_at::text, '|' order by id)) from public.messages where id in ('00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000b1')")"
@@ -54,6 +57,11 @@ $PSQL -f "$WORK/tests/db/02_rls_tests.sql" | tee "$WORK/result.txt"
 grep -q 'ALL DB TESTS PASSED' "$WORK/result.txt"
 
 step "8. ROLLBACK works and keeps every message"
+$PSQL -f "$WORK/migrations/002_chat_media_reactions_rollback.sql" >/dev/null
+RTAB="$($PSQL -At -c "select count(*) from information_schema.tables where table_schema='public' and table_name='message_reactions'")"
+echo "reactions tables left after rollback 002: $RTAB"; [ "$RTAB" = "0" ]
+MEDIA_KEPT="$($PSQL -At -c "select count(*) from public.messages where media_path is not null")"
+echo "photo messages kept by rollback 002: $MEDIA_KEPT"; [ "$MEDIA_KEPT" -ge 1 ]
 $PSQL -f "$WORK/migrations/001_chat_upgrade_rollback.sql" >/dev/null
 KEPT="$($PSQL -At -c "select count(*) from public.messages")"
 COLS="$($PSQL -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='messages' and column_name in ('edited_at','deleted_at','reply_to_id')")"
@@ -61,7 +69,7 @@ TABS="$($PSQL -At -c "select count(*) from information_schema.tables where table
 echo "messages kept: $KEPT   new columns left: $COLS   new tables left: $TABS"
 [ "$COLS" = "0" ] && [ "$TABS" = "0" ] && [ "$KEPT" -ge 2 ] && echo "PASS  rollback restored the original shape" || { echo "FAIL rollback"; exit 1; }
 
-step "9. Re-apply migration after rollback"
-$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && echo "PASS  migration re-applies cleanly after rollback"
+step "9. Re-apply both migrations after rollback"
+$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && echo "PASS  migrations re-apply cleanly after rollback"
 
 echo; echo "ALL DATABASE CHECKS PASSED"

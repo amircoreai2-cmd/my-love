@@ -119,3 +119,69 @@ html[dir="rtl"] .countdown-number{direction:rtl}
 .message:not(.mine){align-self:flex-start}
 .export-btn{margin-top:10px;font-size:11px;font-weight:600;text-decoration:underline;text-underline-offset:3px;color:#a36c73}
 .export-btn:disabled{opacity:.5}
+
+/* ===================== Telegram-style chat (photos, reactions, day labels, composer) ===================== */
+.messages-wrap{position:relative}
+.messages-list{height:clamp(360px,calc(100dvh - 400px),640px)}
+.day-sep{align-self:center;margin:6px 0 2px}
+.day-sep span{display:inline-block;background:#f3ebe7;color:#9a8884;font-size:10px;font-weight:600;letter-spacing:.2px;padding:5px 12px;border-radius:20px}
+.message.cont{margin-top:-8px}
+.message.mine.cont{border-top-right-radius:6px}.message:not(.mine).cont{border-top-left-radius:6px}
+.message.has-media{padding:5px 5px 8px;max-width:min(75%,340px)}
+.message.has-media .msg-text,.message.has-media .reactions,.message.has-media .reply-quote{margin-inline:8px}
+.message.has-media .msg-text{margin-top:6px}
+.message.has-media .reply-quote{width:auto;margin-top:5px}
+.message.has-media .msg-meta{padding-inline:8px}
+.msg-media{border-radius:12px;overflow:hidden;background:#ecdfda;min-width:140px;min-height:110px;line-height:0}
+.msg-media img,.msg-media video{display:block;width:100%;max-height:340px;object-fit:cover;background:#ecdfda}
+.chat-img{cursor:zoom-in}
+.chat-img:focus-visible{outline:2px solid #c58d91;outline-offset:-2px}
+.msg-text a{color:inherit;text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+.load-more{align-self:center;border:1px solid var(--line);background:#fff;color:var(--rose-dark);border-radius:20px;padding:8px 16px;font-size:11px;font-weight:600}
+.load-more:hover{background:var(--rose-soft)}.load-more:disabled{opacity:.5}
+
+.reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.reaction-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid rgba(183,111,120,.28);background:rgba(183,111,120,.12);color:inherit;border-radius:14px;padding:2px 8px 2px 6px;font-size:13px;line-height:1.5}
+.reaction-chip b{font-size:10px;font-weight:700}
+.reaction-chip.mine{background:rgba(183,111,120,.32);border-color:rgba(146,84,94,.55)}
+.message.mine .reaction-chip{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.32)}
+.message.mine .reaction-chip.mine{background:rgba(255,255,255,.34);border-color:rgba(255,255,255,.7)}
+.react-bar{display:flex;gap:2px;padding:4px 4px 6px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.msg-menu .react-bar .react-btn{width:auto;padding:5px 6px;font-size:20px;line-height:1;border-radius:10px;transition:transform .12s}
+.msg-menu .react-bar .react-btn:hover,.msg-menu .react-bar .react-btn:focus-visible{transform:scale(1.22);background:#f3e7e3}
+.msg-menu .react-bar .react-btn.active{background:#f0dedd}
+.msg-menu{min-width:150px;max-width:94vw}
+
+.jump-bottom{position:absolute;inset-inline-end:16px;bottom:14px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:#fffdfa;color:var(--rose-dark);font-size:19px;box-shadow:0 8px 22px rgba(89,59,57,.16);display:grid;place-items:center;z-index:5}
+.jump-bottom:hover{background:var(--rose-soft)}
+.jump-badge{position:absolute;top:-7px;inset-inline-end:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--rose-dark);color:#fff;font:700 10px/19px 'DM Sans',sans-serif;text-align:center;font-style:normal}
+
+.composer{align-items:flex-end}
+.composer textarea{border-radius:22px;background:#faf7f4;resize:none;min-height:46px;max-height:140px;line-height:1.5;padding:12px 16px;overflow-y:auto}
+.attach-button{width:46px;height:46px;flex-shrink:0;border:0;border-radius:50%;background:#f5eeea;color:#95666b;display:grid;place-items:center;transition:.2s}
+.attach-button svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.attach-button:hover:not(:disabled){background:var(--rose-soft)}.attach-button:disabled{opacity:.4;cursor:default}
+.composer.sending .send-button{opacity:.55;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+.attach-preview{display:flex;align-items:center;gap:10px;padding:9px 15px 0;border-top:1px solid var(--line);background:#fffdfa}
+.attach-preview img{width:46px;height:46px;border-radius:10px;object-fit:cover}
+.attach-icon{width:46px;height:46px;border-radius:10px;background:#f5eeea;display:grid;place-items:center;font-size:20px}
+.attach-name{flex:1;min-width:0;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.attach-preview+.composer{border-top:0;padding-top:9px}
+.chat-card.dragging{outline:2px dashed #c58d91;outline-offset:-6px}
+
+.lightbox{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(30,22,23,.88);backdrop-filter:blur(4px)}
+.lightbox img{max-width:100%;max-height:92dvh;border-radius:12px;object-fit:contain;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.lightbox-close{position:absolute;top:16px;inset-inline-end:16px;width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:16px}
+.lightbox-close:hover{background:rgba(255,255,255,.28)}
+
+html[dir="rtl"] .reaction-chip{padding:2px 6px 2px 8px}
+html[dir="rtl"] .composer textarea::placeholder{text-align:right}
+html[dir="rtl"] .jump-bottom span{display:inline-block}
+@media(max-width:700px){
+  .messages-list{height:calc(100dvh - 340px);min-height:300px}
+  .message.has-media{max-width:86%}
+  .msg-menu .react-bar .react-btn{font-size:22px;padding:6px 7px}
+  .attach-button,.send-button{width:44px;height:44px}
+  .jump-bottom{inset-inline-end:10px;bottom:10px}
+}

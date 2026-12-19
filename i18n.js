@@ -92,6 +92,11 @@ const STRINGS = {
     "gifts.needMedia": "Choose a photo or video for this gift.", "gifts.sent": "Your little gift has been sent. ♡",
     "footer.text": "made for two, kept with care",
     "export.btn": "Download a backup of our story", "export.done": "Backup downloaded. Keep it somewhere safe. ♡", "export.working": "Preparing your backup…",
+    "day.today": "Today", "day.yesterday": "Yesterday",
+    "chat.photo": "Photo", "chat.video": "Video", "chat.attach": "Attach a photo or video", "chat.attachRemove": "Remove attachment",
+    "chat.loadEarlier": "Load earlier messages", "chat.jumpBottom": "Jump to the latest message", "chat.react": "React", "chat.close": "Close",
+    "status.typing": "typing…",
+    "upload.format": "That format isn't supported. Please use JPG, PNG, WebP, GIF, MP4 or WebM.",
     "upload.tooBig": "Please choose a file smaller than 50 MB.", "upload.type": "Only images and videos are supported.",
     "err.generic": "Something went wrong. Please try again.",
     "err.network": "Can't reach the server. Check your connection."
@@ -183,6 +188,11 @@ const STRINGS = {
     "gifts.needMedia": "برای این هدیه عکس یا ویدئو انتخاب کنید.", "gifts.sent": "هدیه کوچکتان ارسال شد. ♡",
     "footer.text": "ساخته‌شده برای دو نفر، نگه‌داری‌شده با مراقبت",
     "export.btn": "دانلود پشتیبانِ داستان ما", "export.done": "پشتیبان دانلود شد. آن را جای امنی نگه دارید. ♡", "export.working": "در حال آماده‌سازی پشتیبان…",
+    "day.today": "امروز", "day.yesterday": "دیروز",
+    "chat.photo": "عکس", "chat.video": "ویدئو", "chat.attach": "افزودن عکس یا ویدئو", "chat.attachRemove": "حذف پیوست",
+    "chat.loadEarlier": "بارگذاری پیام‌های قدیمی‌تر", "chat.jumpBottom": "رفتن به آخرین پیام", "chat.react": "واکنش", "chat.close": "بستن",
+    "status.typing": "در حال نوشتن…",
+    "upload.format": "این قالب پشتیبانی نمی‌شود. لطفاً JPG، PNG، WebP، GIF، MP4 یا WebM بفرستید.",
     "upload.tooBig": "لطفاً فایلی کوچک‌تر از ۵۰ مگابایت انتخاب کنید.", "upload.type": "فقط عکس و ویدئو پشتیبانی می‌شود.",
     "err.generic": "مشکلی پیش آمد. لطفاً دوباره تلاش کنید.",
     "err.network": "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید."

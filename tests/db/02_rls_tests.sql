@@ -88,8 +88,8 @@ select tap.expect_err('A cannot change sender_id',  $$update public.messages set
 select tap.expect_err('A cannot move message to another couple', $$update public.messages set couple_id='c2c2c2c2-0000-0000-0000-000000000002' where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
 select tap.expect_err('A cannot change created_at', $$update public.messages set created_at = now() - interval '1 year' where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
 select tap.expect_err('A cannot change reply_to_id after sending', $$update public.messages set reply_to_id='00000000-0000-0000-0000-0000000000b1' where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
-select tap.expect_err('empty edit is rejected', $$update public.messages set body='' where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_body_check%');
-select tap.expect_err('3001-character edit is rejected', $$update public.messages set body=repeat('x',3001) where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_body_check%');
+select tap.expect_err('empty edit is rejected', $$update public.messages set body='' where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_content_check%');
+select tap.expect_err('3001-character edit is rejected', $$update public.messages set body=repeat('x',3001) where id='00000000-0000-0000-0000-0000000000a2'$$, '%messages_content_check%');
 select tap.expect_err('hard DELETE is not allowed', $$delete from public.messages where id='00000000-0000-0000-0000-0000000000a2'$$, 'permission denied%');
 
 -- reads: own message cannot be marked read
@@ -219,10 +219,76 @@ select tap.expect_err('anon cannot read last-seen', 'select 1 from public.member
 select tap.expect_err('anon cannot call touch_last_seen', 'select public.touch_last_seen()', 'permission denied%');
 reset role;
 
+
+-- ================= MIGRATION 002: media in chat + reactions =====================
+set role authenticated;
+select tap.login('aaaaaaaa-0000-0000-0000-00000000000a');
+select tap.expect_rows('A can send a photo-only message (no text) from own couple folder',
+  $$insert into public.messages (id, couple_id, sender_id, body, media_path, media_type) values ('00000000-0000-0000-0000-0000000000a9','c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','','c1c1c1c1-0000-0000-0000-000000000001/chat/x.jpg','image/jpeg')$$, 1);
+select tap.expect_err('empty message without a file is rejected',
+  $$insert into public.messages (couple_id, sender_id, body) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','')$$, '%messages_content_check%');
+select tap.expect_err('A cannot attach a file from ANOTHER couple''s folder',
+  $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c2c2c2c2-0000-0000-0000-000000000002/chat/y.jpg','image/jpeg')$$, '%Invalid media path%');
+select tap.expect_err('path tricks with .. are rejected',
+  $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/../c2c2c2c2-0000-0000-0000-000000000002/y.jpg','image/jpeg')$$, '%Invalid media path%');
+select tap.expect_err('only image/video types are accepted',
+  $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/chat/z.exe','application/x-msdownload')$$, '%messages_media_check%');
+select tap.expect_err('a file without type is rejected',
+  $$insert into public.messages (couple_id, sender_id, body, media_path) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/chat/z.jpg')$$, '%messages_media_check%');
+select tap.expect_err('the attachment cannot be swapped afterwards',
+  $$update public.messages set media_path='c1c1c1c1-0000-0000-0000-000000000001/chat/other.jpg' where id='00000000-0000-0000-0000-0000000000a9'$$, 'permission denied%');
+select tap.expect_rows('the caption of a photo can be added later',
+  $$update public.messages set body='our trip' where id='00000000-0000-0000-0000-0000000000a9'$$, 1);
+
+-- reactions by A
+select tap.expect_rows('A can react to B''s message',
+  $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000b1','aaaaaaaa-0000-0000-0000-00000000000a','c2c2c2c2-0000-0000-0000-000000000002','❤️')$$, 1);
+select tap.check('reaction couple_id comes from the message, not the client',
+  (select couple_id = 'c1c1c1c1-0000-0000-0000-000000000001' from public.message_reactions where message_id='00000000-0000-0000-0000-0000000000b1' and user_id='aaaaaaaa-0000-0000-0000-00000000000a'));
+select tap.expect_err('A cannot react in B''s name',
+  $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000a2','bbbbbbbb-0000-0000-0000-00000000000b','c1c1c1c1-0000-0000-0000-000000000001','👍')$$, '%row-level security%');
+select tap.expect_err('only the allowed emoji are accepted',
+  $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000a2','aaaaaaaa-0000-0000-0000-00000000000a','c1c1c1c1-0000-0000-0000-000000000001','💩')$$, '%message_reactions_emoji_check%');
+select tap.expect_err('A cannot react to a message of couple 2',
+  $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000d1','aaaaaaaa-0000-0000-0000-00000000000a','c1c1c1c1-0000-0000-0000-000000000001','👍')$$, '%Message not found%');
+select tap.expect_rows('A can change the emoji',
+  $$update public.message_reactions set emoji='😂' where message_id='00000000-0000-0000-0000-0000000000b1' and user_id='aaaaaaaa-0000-0000-0000-00000000000a'$$, 1);
+select tap.expect_rows('A can remove the reaction (it becomes empty, the row stays)',
+  $$update public.message_reactions set emoji=null where message_id='00000000-0000-0000-0000-0000000000b1' and user_id='aaaaaaaa-0000-0000-0000-00000000000a'$$, 1);
+select tap.expect_err('reaction rows cannot be deleted by clients', $$delete from public.message_reactions$$, 'permission denied%');
+select tap.expect_err('reaction cannot be moved to another message',
+  $$update public.message_reactions set message_id='00000000-0000-0000-0000-0000000000a2' where user_id='aaaaaaaa-0000-0000-0000-00000000000a'$$, 'permission denied%');
+select tap.expect_rows('A reacts again', $$update public.message_reactions set emoji='🔥' where message_id='00000000-0000-0000-0000-0000000000b1' and user_id='aaaaaaaa-0000-0000-0000-00000000000a'$$, 1);
+reset role;
+
+set role authenticated;
+select tap.login('bbbbbbbb-0000-0000-0000-00000000000b');
+select tap.check('B sees A''s photo message and A''s reaction',
+  (select count(*) = 1 from public.messages where id='00000000-0000-0000-0000-0000000000a9' and media_path is not null)
+  and (select emoji = '🔥' from public.message_reactions where user_id='aaaaaaaa-0000-0000-0000-00000000000a'));
+select tap.expect_rows('B cannot change A''s reaction', $$update public.message_reactions set emoji='👍' where user_id='aaaaaaaa-0000-0000-0000-00000000000a'$$, 0);
+select tap.expect_rows('B can react to the same message', $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000b1','bbbbbbbb-0000-0000-0000-00000000000b','c1c1c1c1-0000-0000-0000-000000000001','👍')$$, 1);
+select tap.expect_err('one reaction per person per message', $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000b1','bbbbbbbb-0000-0000-0000-00000000000b','c1c1c1c1-0000-0000-0000-000000000001','😂')$$, '%duplicate key%');
+reset role;
+
+set role authenticated;
+select tap.login('cccccccc-0000-0000-0000-00000000000c');
+select tap.expect_count('outsider sees no reactions', 'select 1 from public.message_reactions', 0);
+select tap.expect_err('outsider cannot react (cannot even see the message)', $$insert into public.message_reactions (message_id, user_id, couple_id, emoji) values ('00000000-0000-0000-0000-0000000000b1','cccccccc-0000-0000-0000-00000000000c','c1c1c1c1-0000-0000-0000-000000000001','👍')$$, '%Message not found%');
+reset role;
+set role authenticated;
+select tap.login('dddddddd-0000-0000-0000-00000000000d');
+select tap.expect_count('other couple sees no reactions of couple 1', 'select 1 from public.message_reactions', 0);
+reset role;
+set role anon;
+select tap.expect_err('anon cannot read reactions', 'select 1 from public.message_reactions', 'permission denied%');
+reset role;
+
 -- ============================ FOREVER (superuser) =============================
 select tap.expect_err('even the database owner cannot delete a message', $$delete from public.messages where id='00000000-0000-0000-0000-0000000000a1'$$, '%keeps everything forever%');
 select tap.expect_err('nobody can delete a whole couple (cascade is refused)', $$delete from public.couples where id='c1c1c1c1-0000-0000-0000-000000000001'$$, '%keeps everything forever%');
 select tap.expect_err('nobody can delete an account that owns messages', $$delete from auth.users where id='aaaaaaaa-0000-0000-0000-00000000000a'$$, '%keeps everything forever%');
+select tap.expect_err('reactions cannot be deleted even by the owner', $$delete from public.message_reactions$$, '%keeps everything forever%');
 select tap.expect_err('edit archive cannot be deleted', $$delete from public.message_edits$$, '%keeps everything forever%');
 select tap.check('no policy lets clients delete stored photos/videos', (select count(*) = 0 from pg_policies where schemaname='storage' and tablename='objects' and cmd='DELETE'));
 select tap.check('all messages still exist at the end', (select count(*) >= 5 from public.messages));

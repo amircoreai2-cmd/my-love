@@ -21,7 +21,10 @@ const appState = {
   authMode: "signin", signedUrls: new Map(),
   loaded: false, loadingFor: null, accessToken: null, page: "home",
   upgrade: false,                       // true when migration 001 exists on the database
+  chat2: false,                         // true when migration 002 exists (photos in chat + reactions)
   messages: [], myReads: new Set(), partnerReads: new Set(), pendingReads: new Set(),
+  reactions: new Map(), hasMore: false, attach: null, attachUrl: null,
+  partnerTyping: false, typingSentAt: 0, unseenBelow: 0, unreadCount: 0,
   composer: null,                       // { mode: "reply" | "edit", id }
   partnerOnline: false, partnerLastSeen: null,
   lastSeenSentAt: 0, activityDirty: true, timers: []
@@ -97,6 +100,8 @@ async function doLoadAccount() {
   const display = members[0].display_name || appState.user.email?.split("@")[0] || t("me.default");
   $("side-name").textContent = display; $("top-name").textContent = display; $("side-avatar").textContent = display[0].toUpperCase(); $("top-avatar").textContent = display[0].toUpperCase();
   appState.upgrade = await detectUpgrade();
+  appState.chat2 = appState.upgrade && await detectChat2();
+  $("attach-btn").classList.toggle("hidden", !appState.chat2);
   hide("auth-view"); hide("setup-view"); show("main-view"); setPage("home"); subscribeRealtime();
   appState.loaded = true; appState.loadingFor = appState.user.id;
   startChatServices();
@@ -110,12 +115,18 @@ async function detectUpgrade() {
   return !error;
 }
 
+async function detectChat2() {
+  const { error } = await appState.supabase.from("message_reactions").select("message_id").limit(1);
+  if (error) console.info("Chat media + reactions (migration 002) not detected on this database:", error.message);
+  return !error;
+}
+
 function teardown() {
   appState.timers.forEach(clearInterval); appState.timers = [];
   for (const key of ["channel", "chatChannel", "presenceChannel"]) {
     if (appState[key]) { try { appState.supabase?.removeChannel(appState[key]); } catch { /* already closed */ } appState[key] = null; }
   }
-  Object.assign(appState, { loaded: false, loadingFor: null, loading: null, partner: null, messages: [], myReads: new Set(), partnerReads: new Set(), pendingReads: new Set(), composer: null, partnerOnline: false, partnerLastSeen: null, upgrade: false });
+  Object.assign(appState, { loaded: false, loadingFor: null, loading: null, partner: null, messages: [], myReads: new Set(), partnerReads: new Set(), pendingReads: new Set(), composer: null, partnerOnline: false, partnerLastSeen: null, upgrade: false, chat2: false, reactions: new Map(), hasMore: false, attach: null, partnerTyping: false, typingSentAt: 0, unseenBelow: 0, unreadCount: 0 });
 }
 
 /* --------------------------------------------------------------- realtime */
@@ -145,10 +156,11 @@ function makeResyncHandler() {
 function startChatServices() {
   if (!appState.upgrade) { renderPartnerStatus(); return; }
   if (appState.chatChannel) appState.supabase.removeChannel(appState.chatChannel);
-  appState.chatChannel = appState.supabase.channel(`chat-${appState.coupleId}`)
+  let chat = appState.supabase.channel(`chat-${appState.coupleId}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_reads", filter: `couple_id=eq.${appState.coupleId}` }, onReadEvent)
-    .on("postgres_changes", { event: "*", schema: "public", table: "member_presence", filter: `couple_id=eq.${appState.coupleId}` }, onPresenceRowEvent)
-    .subscribe(makeResyncHandler());
+    .on("postgres_changes", { event: "*", schema: "public", table: "member_presence", filter: `couple_id=eq.${appState.coupleId}` }, onPresenceRowEvent);
+  if (appState.chat2) chat = chat.on("postgres_changes", { event: "*", schema: "public", table: "message_reactions", filter: `couple_id=eq.${appState.coupleId}` }, onReactionEvent);
+  appState.chatChannel = chat.subscribe(makeResyncHandler());
   startPresence();
   loadPartnerLastSeen();
   touchLastSeen(true);
@@ -163,10 +175,11 @@ function startPresence() {
     const state = ch.presenceState();
     const pid = appState.partner?.user_id;
     appState.partnerOnline = !!pid && (state[pid]?.length || 0) > 0;
+    appState.partnerTyping = appState.partnerOnline && state[pid].some(meta => meta.typing);
     renderPartnerStatus();
   }).subscribe(async (status) => {
-    if (status === "SUBSCRIBED") await ch.track({ online_at: new Date().toISOString() });   // also runs again after every reconnect
-    else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") { appState.partnerOnline = false; renderPartnerStatus(); }
+    if (status === "SUBSCRIBED") await ch.track({ online_at: new Date().toISOString(), typing: false });   // also runs again after every reconnect
+    else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") { appState.partnerOnline = false; appState.partnerTyping = false; renderPartnerStatus(); }
   });
 }
 
@@ -187,7 +200,8 @@ function renderPartnerStatus() {
   if (!text) return;
   if (!appState.upgrade || !appState.partner) { dot.className = "status-dot hidden"; text.textContent = t("chat.subtitle"); return; }
   let state, label;
-  if (appState.partnerOnline) { state = "online"; label = t("status.online"); }
+  if (appState.partnerOnline && appState.partnerTyping) { state = "online"; label = t("status.typing"); }
+  else if (appState.partnerOnline) { state = "online"; label = t("status.online"); }
   else if (appState.partnerLastSeen) { state = "away"; label = t("status.lastSeen", { when: lastSeenLabel(appState.partnerLastSeen) }); }
   else { state = "offline"; label = t("status.offline"); }
   dot.className = `status-dot ${state}`;
@@ -219,16 +233,16 @@ function flushLastSeenOnExit() {
 /* ---------------------------------------------------------------- storage */
 async function signedUrl(path) {
   if (!path) return null;
-  if (appState.signedUrls.has(path)) return appState.signedUrls.get(path);
+  const hit = cachedUrl(path);
+  if (hit) return hit;
   const { data, error } = await appState.supabase.storage.from(BUCKET).createSignedUrl(path, 3600);
   if (error) { console.warn(error); return null; }
-  appState.signedUrls.set(path, data.signedUrl); return data.signedUrl;
+  appState.signedUrls.set(path, { url: data.signedUrl, exp: Date.now() + 50 * 60 * 1000 });   // links last 1 h; renew after 50 min
+  return data.signedUrl;
 }
 async function uploadFile(file, folder) {
   if (!file) return null;
-  const max = 50 * 1024 * 1024;
-  if (file.size > max) throw new Error(t("upload.tooBig"));
-  if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) throw new Error(t("upload.type"));
+  validateMedia(file);
   const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
   const path = `${appState.coupleId}/${folder}/${crypto.randomUUID()}.${ext}`;
   const { error } = await appState.supabase.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type });
@@ -239,28 +253,64 @@ async function uploadFile(file, folder) {
 async function loadHome() { await Promise.all([loadEvents("home-countdowns"), loadPosts("home-memories", 3)]); }
 
 /* ------------------------------------------------------------------- chat */
+const PAGE = 150, OLDER = 100;
+const REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "🥰"];   // same list as the database rule
+const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/webm", "video/quicktime"];
 const byId = (id) => appState.messages.find(m => m.id === id);
 const nameOf = (senderId) => senderId === me() ? t("chat.you") : (appState.partner?.display_name || t("chat.partner"));
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const isNearBottom = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+function dayLabel(d) {
+  const now = new Date();
+  if (sameDay(d, now)) return t("day.today");
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  return sameDay(d, y) ? t("day.yesterday") : dateLabel(d);
+}
+const mediaLabel = (m) => m.media_type?.startsWith("video/") ? `🎬 ${t("chat.video")}` : `📷 ${t("chat.photo")}`;
 function snippet(m, max = 90) {
   if (m.deleted_at) return t("chat.deletedMsg");
   const s = (m.body || "").replace(/\s+/g, " ").trim();
-  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  const text = m.media_path ? (s ? `${mediaLabel(m)} ${s}` : mediaLabel(m)) : s;
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+// Turns http(s) links in already-escaped text into safe, clickable links (nothing else is ever linked).
+function linkify(escaped) {
+  return escaped.replace(/\bhttps?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<])+/gi, (url) => {
+    const m = /[.,!?;:)\]]+$/.exec(url); const tail = m ? m[0] : ""; const clean = tail ? url.slice(0, -tail.length) : url;
+    return `<a href="${clean}" target="_blank" rel="noopener noreferrer nofollow">${clean}</a>${tail}`;
+  });
 }
 function mergeMessage(row) {
   const i = appState.messages.findIndex(m => m.id === row.id);
   if (i >= 0) appState.messages[i] = { ...appState.messages[i], ...row }; else appState.messages.push(row);
   appState.messages.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 }
+function updateTitle() { document.title = appState.unreadCount > 0 ? `(${nf(appState.unreadCount)}) ${t("meta.title")}` : t("meta.title"); }
 
 async function loadMessages() {
   $("chat-dot").classList.add("hidden");
-  // newest 150 (the previous version fetched the OLDEST 150, so new messages vanished after the 150th)
-  const { data, error } = await appState.supabase.from("messages").select("*").eq("couple_id", appState.coupleId).order("created_at", { ascending: false }).limit(150);
+  if (document.visibilityState === "visible") { appState.unreadCount = 0; updateTitle(); }
+  // newest messages (the very first version fetched the OLDEST 150, so new messages vanished after the 150th)
+  const { data, error } = await appState.supabase.from("messages").select("*").eq("couple_id", appState.coupleId).order("created_at", { ascending: false }).limit(PAGE);
   if (error) { $("messages-list").innerHTML = `<div class="empty-state">${escapeHtml(friendlyError(error))}</div>`; return; }
   appState.messages = (data || []).reverse();
-  await loadReadState();
+  appState.hasMore = (data || []).length === PAGE;
+  await Promise.all([loadReadState(), loadReactions()]);
   renderMessages({ stickBottom: true });
   renderComposerContext();
+}
+
+async function loadOlder() {
+  const first = appState.messages[0]; if (!first) return;
+  const btn = $("load-more"); if (btn) btn.disabled = true;
+  const { data, error } = await appState.supabase.from("messages").select("*").eq("couple_id", appState.coupleId).lt("created_at", first.created_at).order("created_at", { ascending: false }).limit(OLDER);
+  if (error) { toast(friendlyError(error)); if (btn) btn.disabled = false; return; }
+  for (const row of data || []) mergeMessage(row);
+  appState.hasMore = (data || []).length === OLDER;
+  await Promise.all([loadReadState(), loadReactions()]);
+  const list = $("messages-list"), before = list.scrollHeight;
+  renderMessages();
+  list.scrollTop += list.scrollHeight - before;        // keep the same message under the finger
 }
 
 async function loadReadState() {
@@ -270,11 +320,44 @@ async function loadReadState() {
   appState.myReads = new Set(); appState.partnerReads = new Set();
   for (const r of data || []) (r.reader_id === me() ? appState.myReads : appState.partnerReads).add(r.message_id);
 }
+async function loadReactions() {
+  if (!appState.chat2 || !appState.messages.length) return;
+  const { data, error } = await appState.supabase.from("message_reactions").select("message_id,user_id,emoji").in("message_id", appState.messages.map(m => m.id));
+  if (error) { console.warn(error); return; }
+  appState.reactions = new Map();
+  for (const r of data || []) reactionMap(r.message_id).set(r.user_id, r.emoji || null);
+}
+
+/* ---- reactions: one emoji per person per message; removing one empties it (rows are never deleted) */
+function reactionMap(id) { let m = appState.reactions.get(id); if (!m) { m = new Map(); appState.reactions.set(id, m); } return m; }
+function reactionsHtml(id) {
+  const m = appState.reactions.get(id); if (!m) return "";
+  const counts = new Map(); for (const [, e] of m) if (e) counts.set(e, (counts.get(e) || 0) + 1);
+  if (!counts.size) return "";
+  const mine = m.get(me());
+  return `<div class="reactions">${[...counts].map(([e, n]) => `<button type="button" class="reaction-chip${mine === e ? " mine" : ""}" data-react="${e}" data-msg="${id}" aria-pressed="${mine === e}">${e}<b>${nf(n)}</b></button>`).join("")}</div>`;
+}
+async function toggleReaction(id, emoji) {
+  if (!appState.chat2 || !REACTIONS.includes(emoji)) return;
+  const m = reactionMap(id), had = m.has(me()), current = m.get(me());
+  const next = current === emoji ? null : emoji;
+  m.set(me(), next); renderMessages();                      // instant feedback
+  const table = appState.supabase.from("message_reactions");
+  let res = had ? await appState.supabase.from("message_reactions").update({ emoji: next }).eq("message_id", id).eq("user_id", me())
+                : await table.insert({ message_id: id, user_id: me(), couple_id: appState.coupleId, emoji: next });
+  if (res.error && /duplicate key|23505/.test(res.error.message + (res.error.code || ""))) res = await appState.supabase.from("message_reactions").update({ emoji: next }).eq("message_id", id).eq("user_id", me());
+  if (res.error) { toast(friendlyError(res.error)); await loadReactions(); renderMessages(); }
+}
+function onReactionEvent(payload) {
+  const r = payload.new; if (!r) return;
+  reactionMap(r.message_id).set(r.user_id, r.emoji || null);
+  if (chatActive()) renderMessages();
+}
 
 const TICK_ONE = '<svg viewBox="0 0 16 11" aria-hidden="true"><path d="M1.5 5.8l3.2 3.2L11 2"/></svg>';
 const TICK_TWO = '<svg viewBox="0 0 16 11" aria-hidden="true"><path d="M1.5 5.8l3.2 3.2L11 2"/><path d="M6 8.6l.5.5L14.5 2"/></svg>';
 
-function messageHtml(m) {
+function messageHtml(m, { cont = false } = {}) {
   const mine = m.sender_id === me();
   const deleted = !!m.deleted_at;
   const unread = !mine && !deleted && appState.upgrade && !appState.myReads.has(m.id);
@@ -283,6 +366,14 @@ function messageHtml(m) {
     const orig = byId(m.reply_to_id);
     quote = `<button type="button" class="reply-quote${orig?.deleted_at ? " is-deleted" : ""}" data-reply-to="${m.reply_to_id}"><b>${escapeHtml(orig ? nameOf(orig.sender_id) : t("chat.originalMsg"))}</b><span>${escapeHtml(orig ? snippet(orig) : "…")}</span></button>`;
   }
+  const hasMedia = !!m.media_path && !deleted;
+  let media = "";
+  if (hasMedia) {
+    const cached = cachedUrl(m.media_path), src = cached ? ` src="${escapeHtml(cached)}"` : "";
+    media = m.media_type?.startsWith("video/")
+      ? `<div class="msg-media"><video class="chat-video" controls preload="metadata" playsinline data-media-path="${escapeHtml(m.media_path)}"${src}></video></div>`
+      : `<div class="msg-media"><img class="chat-img" role="button" tabindex="0" alt="${escapeHtml(t("chat.photo"))}" data-media-path="${escapeHtml(m.media_path)}"${src}></div>`;
+  }
   const edited = m.edited_at && !deleted ? `<span class="edited" title="${escapeHtml(t("chat.editedAt", { time: timeLabel(m.edited_at) }))}">${t("chat.edited")}</span>` : "";
   let ticks = "";
   if (mine && !deleted && appState.upgrade) {
@@ -290,25 +381,53 @@ function messageHtml(m) {
     ticks = `<span class="ticks${read ? " read" : ""}" role="img" aria-label="${read ? t("chat.read") : t("chat.sent")}" title="${read ? t("chat.read") : t("chat.sent")}">${read ? TICK_TWO : TICK_ONE}</span>`;
   }
   const more = !deleted && appState.upgrade ? `<button type="button" class="msg-more" data-menu="${m.id}" aria-haspopup="menu" aria-label="${t("chat.actions")}" title="${t("chat.actions")}">⋯</button>` : "";
-  const text = deleted ? `<div class="msg-text">${escapeHtml(t("chat.deletedMsg"))}</div>` : `<div class="msg-text">${escapeHtml(m.body)}</div>`;
-  return `<div class="message${mine ? " mine" : ""}${deleted ? " deleted" : ""}" id="msg-${m.id}" data-id="${m.id}"${unread ? ' data-unread="1"' : ""}${deleted || !appState.upgrade ? "" : ' tabindex="0"'}>${quote}${text}<div class="msg-meta">${edited}<time datetime="${m.created_at}">${timeLabel(m.created_at)}</time>${ticks}${more}</div></div>`;
+  const text = deleted ? `<div class="msg-text" dir="auto">${escapeHtml(t("chat.deletedMsg"))}</div>`
+    : (m.body ? `<div class="msg-text" dir="auto">${linkify(escapeHtml(m.body))}</div>` : "");
+  const reactions = deleted ? "" : reactionsHtml(m.id);
+  const cls = `message${mine ? " mine" : ""}${deleted ? " deleted" : ""}${cont ? " cont" : ""}${hasMedia ? " has-media" : ""}`;
+  return `<div class="${cls}" id="msg-${m.id}" data-id="${m.id}"${unread ? ' data-unread="1"' : ""}${deleted || !appState.upgrade ? "" : ' tabindex="0"'}>${quote}${media}${text}${reactions}<div class="msg-meta">${edited}<time datetime="${m.created_at}">${timeLabel(m.created_at)}</time>${ticks}${more}</div></div>`;
 }
 
 let lastRenderAt = 0;
 function renderMessages({ stickBottom = false } = {}) {
   const list = $("messages-list");
-  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const nearBottom = isNearBottom(list);
   const prevTop = list.scrollTop;
   const reopen = menuFor;                       // a menu that is open must survive a refresh of the list
   const keepFocus = reopen && $("msg-menu").contains(document.activeElement);
   lastRenderAt = Date.now();
-  list.innerHTML = appState.messages.map(messageHtml).join("") || `<div class="empty-state">${t("chat.empty")}</div>`;
-  list.scrollTop = stickBottom || nearBottom ? list.scrollHeight : prevTop;
-  observeUnread();
+  let html = appState.hasMore ? `<button type="button" class="load-more" id="load-more">${t("chat.loadEarlier")}</button>` : "";
+  let prev = null;
+  for (const m of appState.messages) {
+    const d = new Date(m.created_at);
+    const newDay = !prev || !sameDay(prev.d, d);
+    if (newDay) html += `<div class="day-sep"><span>${escapeHtml(dayLabel(d))}</span></div>`;
+    html += messageHtml(m, { cont: !newDay && prev.m.sender_id === m.sender_id && d - prev.d < 5 * 60000 });
+    prev = { m, d };
+  }
+  list.innerHTML = appState.messages.length ? html : `<div class="empty-state">${t("chat.empty")}</div>`;
+  const stick = stickBottom || nearBottom;
+  list.dataset.stick = stick ? "1" : "0";
+  list.scrollTop = stick ? list.scrollHeight : prevTop;
+  hydrateMedia(); observeUnread(); updateJump();
   if (reopen) {
     const btn = list.querySelector(`[data-menu="${reopen}"]`);
-    if (btn) openMenu(reopen, btn, null, { focus: !keepFocus ? false : true }); else closeMenu();
+    if (btn) openMenu(reopen, btn, null, { focus: keepFocus }); else closeMenu();
   }
+}
+
+/* photos / videos live in a private bucket: ask for a temporary link, then show them */
+function cachedUrl(path) { const e = appState.signedUrls.get(path); return e && e.exp > Date.now() ? e.url : null; }
+async function hydrateMedia() {
+  const nodes = [...$("messages-list").querySelectorAll("[data-media-path]:not([src])")];
+  await Promise.all(nodes.map(async el => { const url = await signedUrl(el.dataset.mediaPath); if (url && el.isConnected) el.src = url; }));
+}
+
+function updateJump() {
+  const list = $("messages-list"), near = isNearBottom(list);
+  if (near) appState.unseenBelow = 0;
+  $("jump-bottom").classList.toggle("hidden", near);
+  const badge = $("jump-badge"); badge.textContent = nf(appState.unseenBelow); badge.classList.toggle("hidden", !appState.unseenBelow);
 }
 
 /* A message counts as read only once it has really been on screen in the open chat. */
@@ -340,16 +459,21 @@ async function flushReads() {
 }
 
 function onMessageEvent(payload) {
-  if (payload.eventType === "DELETE") {
+  if (payload.eventType === "DELETE") {      // never happens with the upgrade (the database refuses deletes); kept for the original version
     const id = payload.old?.id;
     if (id) { appState.messages = appState.messages.filter(m => m.id !== id); if (chatActive()) renderMessages(); }
     return;
   }
   const row = payload.new;
   if (!row) return;
+  const wasNear = isNearBottom($("messages-list"));
   const isNew = !byId(row.id);
   mergeMessage(row);
-  if (isNew && row.sender_id !== me() && !chatActive()) $("chat-dot").classList.remove("hidden");
+  if (isNew && row.sender_id !== me()) {
+    if (chatActive() && document.visibilityState === "visible") { if (!wasNear) appState.unseenBelow++; }
+    else { appState.unreadCount++; updateTitle(); }
+    if (!chatActive()) $("chat-dot").classList.remove("hidden");
+  }
   if (chatActive()) renderMessages();
 }
 function onReadEvent(payload) {
@@ -359,7 +483,7 @@ function onReadEvent(payload) {
   if (chatActive()) renderMessages();
 }
 
-/* ---- composer: normal / reply / edit */
+/* ---- composer: normal / reply / edit, with an optional photo or video */
 function setComposer(mode, msg) {
   appState.composer = mode ? { mode, id: msg.id } : null;
   renderComposerContext();
@@ -367,6 +491,9 @@ function setComposer(mode, msg) {
 function renderComposerContext() {
   const c = appState.composer, box = $("composer-context");
   const m = c && byId(c.id);
+  const editing = !!(c && m && c.mode === "edit");
+  $("attach-btn").disabled = editing;
+  if (editing) clearAttach();
   if (!c || !m) { appState.composer = null; box.classList.add("hidden"); return; }
   box.classList.toggle("is-edit", c.mode === "edit");
   $("ctx-title").textContent = c.mode === "edit" ? t("chat.editingMsg") : t("chat.replyingTo", { name: nameOf(m.sender_id) });
@@ -376,23 +503,46 @@ function renderComposerContext() {
 function cancelComposer() {
   const wasEdit = appState.composer?.mode === "edit";
   setComposer(null);
-  if (wasEdit) $("message-input").value = "";
+  if (wasEdit) { $("message-input").value = ""; resizeComposer(); }
 }
 function startReply(m) { setComposer("reply", m); $("message-input").focus(); }
 function startEdit(m) {
   setComposer("edit", m);
   const input = $("message-input");
-  input.value = m.body; input.focus();
+  input.value = m.body; resizeComposer(); input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+}
+function resizeComposer() { const el = $("message-input"); el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; }
+
+function validateMedia(file) {
+  if (file.size > 50 * 1024 * 1024) throw new Error(t("upload.tooBig"));
+  if (!MEDIA_TYPES.includes(file.type)) throw new Error(t(file.type.startsWith("image/") || file.type.startsWith("video/") ? "upload.format" : "upload.type"));
+}
+function setAttach(file) {
+  if (!file || !appState.chat2 || appState.composer?.mode === "edit") return;
+  try { validateMedia(file); } catch (e) { toast(e.message); return; }
+  appState.attach = file; renderAttach(); $("message-input").focus();
+}
+function clearAttach() { appState.attach = null; $("chat-file").value = ""; renderAttach(); }
+function renderAttach() {
+  const box = $("attach-preview"), f = appState.attach;
+  if (appState.attachUrl) { URL.revokeObjectURL(appState.attachUrl); appState.attachUrl = null; }
+  if (!f) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  const isImg = f.type.startsWith("image/");
+  if (isImg) appState.attachUrl = URL.createObjectURL(f);
+  box.innerHTML = `${isImg ? `<img alt="" src="${appState.attachUrl}">` : `<span class="attach-icon" aria-hidden="true">🎬</span>`}<span class="attach-name">${escapeHtml(f.name)}</span><button type="button" id="attach-remove" class="ctx-cancel" aria-label="${t("chat.attachRemove")}" title="${t("chat.attachRemove")}">✕</button>`;
+  box.classList.remove("hidden");
 }
 
 async function submitMessage(event) {
   event.preventDefault();
   const input = $("message-input");
   const body = input.value.trim();
-  if (!body) return;
   const c = appState.composer;
-  input.disabled = true;
+  const file = c?.mode === "edit" ? null : appState.attach;
+  const editingMedia = c?.mode === "edit" && byId(c.id)?.media_path;
+  if (!body && !file && !editingMedia) return;
+  input.disabled = true; $("attach-btn").disabled = true; $("message-form").classList.toggle("sending", !!file);
   try {
     if (c?.mode === "edit") {
       const original = byId(c.id);
@@ -404,14 +554,32 @@ async function submitMessage(event) {
     } else {
       const row = { couple_id: appState.coupleId, sender_id: me(), body };
       if (c?.mode === "reply") row.reply_to_id = c.id;
+      if (file) { row.media_path = await uploadFile(file, "chat"); row.media_type = file.type; }
       const { data, error } = await appState.supabase.from("messages").insert(row).select().single();
       if (error) throw error;
       mergeMessage(data);
     }
-    input.value = ""; setComposer(null);
+    input.value = ""; resizeComposer(); clearAttach(); setComposer(null); stopTyping();
     renderMessages({ stickBottom: true });
   } catch (e) { toast(friendlyError(e)); }
-  finally { input.disabled = false; input.focus(); }
+  finally { input.disabled = false; $("message-form").classList.remove("sending"); renderComposerContext(); input.focus(); }
+}
+
+/* ---- "typing…" (carried by the same private presence channel; nothing is stored) */
+let typingIdle = null;
+function trackPresence(typing) {
+  const ch = appState.presenceChannel; if (!ch || !appState.upgrade) return;
+  try { Promise.resolve(ch.track({ online_at: new Date().toISOString(), typing })).catch(() => {}); } catch { /* channel closing */ }
+}
+function stopTyping() { clearTimeout(typingIdle); if (appState.typingSentAt) { appState.typingSentAt = 0; trackPresence(false); } }
+function onComposerInput() {
+  resizeComposer();
+  if (!appState.upgrade) return;
+  if ($("message-input").value.trim()) {
+    const now = Date.now();
+    if (now - appState.typingSentAt > 2500) { appState.typingSentAt = now; trackPresence(true); }
+    clearTimeout(typingIdle); typingIdle = setTimeout(stopTyping, 3000);
+  } else stopTyping();
 }
 
 /* ---- delete with confirmation */
@@ -432,6 +600,16 @@ async function doDelete() {
   renderMessages(); renderComposerContext(); toast(t("chat.removed"));
 }
 
+/* ---- full-screen photo */
+let lightboxReturn = null;
+function openLightbox(img) {
+  if (!img?.src) return;
+  lightboxReturn = document.activeElement;
+  $("lightbox-img").src = img.src; $("lightbox-img").alt = img.alt || "";
+  show("lightbox"); $("lightbox-close").focus();
+}
+function closeLightbox() { if ($("lightbox").classList.contains("hidden")) return false; hide("lightbox"); $("lightbox-img").removeAttribute("src"); lightboxReturn?.focus?.(); return true; }
+
 /* ---- jump to the original of a reply */
 function scrollToMessage(id) {
   const el = document.getElementById(`msg-${id}`);
@@ -441,16 +619,19 @@ function scrollToMessage(id) {
   setTimeout(() => el.classList.remove("highlight"), 1900);
 }
 
-/* ---- message action menu */
+/* ---- message action menu (emoji bar + actions) */
 let menuFor = null, menuReturnFocus = null;
 function openMenu(id, anchor, point, { focus = true } = {}) {
   const m = byId(id);
   if (!m || m.deleted_at || !appState.upgrade) return;
   const mine = m.sender_id === me();
-  const items = [["reply", t("chat.reply"), "↩"], ["copy", t("chat.copy"), "⧉"]];
+  const items = [["reply", t("chat.reply"), "↩"]];
+  if (m.body) items.push(["copy", t("chat.copy"), "⧉"]);
   if (mine) items.push(["edit", t("chat.edit"), "✎"], ["delete", t("chat.delete"), "🗑"]);
+  const current = appState.reactions.get(id)?.get(me());
+  const bar = appState.chat2 ? `<div class="react-bar" role="group" aria-label="${t("chat.react")}">${REACTIONS.map(e => `<button type="button" role="menuitem" class="react-btn${current === e ? " active" : ""}" data-react="${e}" aria-label="${e}">${e}</button>`).join("")}</div>` : "";
   const menu = $("msg-menu");
-  menu.innerHTML = items.map(([a, label, icon]) => `<button type="button" role="menuitem" data-action="${a}" class="${a === "delete" ? "danger" : ""}"><span aria-hidden="true">${icon}</span><bdi>${escapeHtml(label)}</bdi></button>`).join("");
+  menu.innerHTML = bar + items.map(([a, label, icon]) => `<button type="button" role="menuitem" data-action="${a}" class="${a === "delete" ? "danger" : ""}"><span aria-hidden="true">${icon}</span><bdi>${escapeHtml(label)}</bdi></button>`).join("");
   menuFor = id; menuReturnFocus = anchor;
   menu.classList.remove("hidden");
   const mr = menu.getBoundingClientRect(), ar = anchor.getBoundingClientRect(), rtl = document.documentElement.dir === "rtl";
@@ -609,7 +790,7 @@ function onLangChange() {
   if (!appState.loaded) return;
   $("top-eyebrow").textContent = t(`page.${appState.page}.eyebrow`);
   $("page-title").textContent = t(`page.${appState.page}.title`);
-  renderPartnerStatus(); renderComposerContext(); closeMenu();
+  renderPartnerStatus(); renderComposerContext(); closeMenu(); updateTitle(); renderAttach();
   if (chatActive()) renderMessages();
   loadHome();
   if (appState.page === "memories") loadPosts();
@@ -658,8 +839,23 @@ function bindUI() {
     const more = e.target.closest("[data-menu]");
     if (more) { e.stopPropagation(); openMenu(more.dataset.menu, more); return; }
     const quote = e.target.closest("[data-reply-to]");
-    if (quote) scrollToMessage(quote.dataset.replyTo);
+    if (quote) { scrollToMessage(quote.dataset.replyTo); return; }
+    const chip = e.target.closest(".reaction-chip");
+    if (chip) { toggleReaction(chip.dataset.msg, chip.dataset.react); return; }
+    const img = e.target.closest(".chat-img");
+    if (img) { openLightbox(img); return; }
+    if (e.target.closest("#load-more")) loadOlder();
   });
+  // double-click / double-tap a message = ❤️ (like Telegram)
+  list.addEventListener("dblclick", e => {
+    if (!appState.chat2 || e.target.closest("a, button, video, .chat-img")) return;
+    const msg = e.target.closest(".message[data-id]");
+    if (msg && !msg.classList.contains("deleted")) toggleReaction(msg.dataset.id, "❤️");
+  });
+  // photos arriving late must not push the chat away from the bottom
+  list.addEventListener("load", () => { if (list.dataset.stick === "1") list.scrollTop = list.scrollHeight; }, true);
+  list.addEventListener("loadedmetadata", () => { if (list.dataset.stick === "1") list.scrollTop = list.scrollHeight; }, true);
+  $("jump-bottom").addEventListener("click", () => { appState.unseenBelow = 0; $("jump-bottom").classList.add("hidden"); $("jump-badge").classList.add("hidden"); list.scrollTo({ top: list.scrollHeight, behavior: "smooth" }); });
   list.addEventListener("contextmenu", e => {
     const msg = e.target.closest(".message[data-id]");
     if (msg && appState.upgrade && !msg.classList.contains("deleted")) { e.preventDefault(); openMenu(msg.dataset.id, msg, { x: e.clientX, y: e.clientY }); }
@@ -667,10 +863,15 @@ function bindUI() {
   list.addEventListener("keydown", e => {
     const msg = e.target.closest(".message[data-id]");
     if (msg && e.target === msg && (e.key === "Enter" || e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) { e.preventDefault(); openMenu(msg.dataset.id, msg); }
+    if (e.target.classList?.contains("chat-img") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openLightbox(e.target); }
   });
   // the user scrolling closes the menu; the list re-drawing itself (new message arrived) must not
-  list.addEventListener("scroll", () => { if (Date.now() - lastRenderAt > 250) closeMenu(); }, { passive: true });
-  $("msg-menu").addEventListener("click", e => { const b = e.target.closest("[data-action]"); if (b) runMenuAction(b.dataset.action); });
+  list.addEventListener("scroll", () => { list.dataset.stick = isNearBottom(list) ? "1" : "0"; updateJump(); if (Date.now() - lastRenderAt > 250) closeMenu(); }, { passive: true });
+  $("msg-menu").addEventListener("click", e => {
+    const r = e.target.closest("[data-react]");
+    if (r) { const id = menuFor; closeMenu(); toggleReaction(id, r.dataset.react); return; }
+    const b = e.target.closest("[data-action]"); if (b) runMenuAction(b.dataset.action);
+  });
   $("msg-menu").addEventListener("keydown", e => {
     const buttons = [...$("msg-menu").querySelectorAll("button")]; const i = buttons.indexOf(document.activeElement);
     if (e.key === "ArrowDown") { e.preventDefault(); buttons[(i + 1) % buttons.length].focus(); }
@@ -680,11 +881,28 @@ function bindUI() {
   window.addEventListener("resize", () => closeMenu());
   $("ctx-cancel").addEventListener("click", cancelComposer);
   $("ctx-body").addEventListener("click", () => { if (appState.composer) scrollToMessage(appState.composer.id); });
-  $("message-input").addEventListener("keydown", e => { if (e.key === "Escape" && appState.composer) cancelComposer(); });
+  const input = $("message-input");
+  input.addEventListener("keydown", e => {
+    if (e.key === "Escape" && appState.composer) { cancelComposer(); return; }
+    // Enter sends, Shift+Enter = new line. On phones (touch keyboards) Enter is a new line and the arrow button sends.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); $("message-form").requestSubmit(); }
+  });
+  input.addEventListener("input", onComposerInput);
+  input.addEventListener("blur", stopTyping);
+  input.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/")); if (f) { e.preventDefault(); setAttach(f); } });
+  $("attach-btn").addEventListener("click", () => $("chat-file").click());
+  $("chat-file").addEventListener("change", e => setAttach(e.target.files[0]));
+  $("attach-preview").addEventListener("click", e => { if (e.target.closest("#attach-remove")) clearAttach(); });
+  const card = document.querySelector(".chat-card");
+  card.addEventListener("dragover", e => { if (appState.chat2 && [...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); card.classList.add("dragging"); } });
+  card.addEventListener("dragleave", e => { if (!card.contains(e.relatedTarget)) card.classList.remove("dragging"); });
+  card.addEventListener("drop", e => { card.classList.remove("dragging"); const f = e.dataTransfer?.files?.[0]; if (f && appState.chat2) { e.preventDefault(); setAttach(f); } });
+  $("lightbox").addEventListener("click", e => { if (e.target.id === "lightbox" || e.target.closest("#lightbox-close")) closeLightbox(); });
   $("confirm-cancel").addEventListener("click", closeConfirm); $("confirm-ok").addEventListener("click", doDelete);
   $("confirm-modal").addEventListener("click", e => { if (e.target.id === "confirm-modal") closeConfirm(); });
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
+    if (closeLightbox()) return;
     if (!$("confirm-modal").classList.contains("hidden")) closeConfirm(); else closeMenu(true);
   });
 
@@ -692,8 +910,11 @@ function bindUI() {
   const activity = () => { appState.activityDirty = true; touchLastSeen(); };
   ["pointerdown", "keydown", "touchstart"].forEach(ev => window.addEventListener(ev, activity, { passive: true }));
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushLastSeenOnExit();
-    else { appState.activityDirty = true; touchLastSeen(); scheduleReadFlush(); }
+    if (document.visibilityState === "hidden") { stopTyping(); flushLastSeenOnExit(); }
+    else {
+      appState.activityDirty = true; touchLastSeen(); scheduleReadFlush();
+      if (chatActive() && appState.unreadCount) { appState.unreadCount = 0; updateTitle(); }
+    }
   });
   window.addEventListener("pagehide", flushLastSeenOnExit);
 }

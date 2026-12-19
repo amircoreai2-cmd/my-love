@@ -15,10 +15,10 @@ const server = http.createServer((req, res) => {
 const COUPLE = "couple-1";
 const USERS = { alice: { id: "u-alice", email: "alice@test", name: "Alice" }, bob: { id: "u-bob", email: "bob@test", name: "Bob" } };
 
-function makeBackend({ upgrade = true } = {}) {
+function makeBackend({ upgrade = true, chat2 = true } = {}) {
   const db = { messages: [], message_reads: [], member_presence: [], couple_members: [
     { couple_id: COUPLE, user_id: USERS.alice.id, display_name: "Alice" }, { couple_id: COUPLE, user_id: USERS.bob.id, display_name: "Bob" }
-  ], posts: [], special_dates: [], gifts: [], message_edits: [] };
+  ], posts: [], special_dates: [], gifts: [], message_edits: [], message_reactions: [] };
   const clients = [];            // { page, user }
   const presence = new Map();    // topic -> Map(key -> meta[])
   let clock = Date.now();
@@ -33,7 +33,8 @@ function makeBackend({ upgrade = true } = {}) {
     let rows = db[q.table];
     if (!rows) return { error: `unknown table ${q.table}` };
     if (!upgrade && ["message_reads", "member_presence"].includes(q.table)) return { error: "relation does not exist" };
-    const match = (r) => q.filters.every(([op, c, v]) => op === "eq" ? r[c] === v : v.includes(r[c]));
+    if (!chat2 && q.table === "message_reactions") return { error: "relation does not exist" };
+    const match = (r) => q.filters.every(([op, c, v]) => op === "eq" ? r[c] === v : op === "lt" ? r[c] < v : v.includes(r[c]));
     if (q.action === "select") {
       let out = rows.filter(match);
       if (q.order) out = [...out].sort((a, b) => (a[q.order[0]] < b[q.order[0]] ? -1 : 1) * (q.order[1] ? 1 : -1));
@@ -48,6 +49,7 @@ function makeBackend({ upgrade = true } = {}) {
         if (q.row.sender_id !== me.id) return { error: "new row violates row-level security policy" };
         row.edited_at = null; row.deleted_at = null; row.reply_to_id = q.row.reply_to_id || null;
       }
+      if (q.table === "message_reactions" && rows.some(r => r.message_id === row.message_id && r.user_id === row.user_id)) return { error: "duplicate key value violates unique constraint" };
       rows.push(row);
       await push({ kind: "pg", table: q.table, eventType: "INSERT", new: row, couple_id: row.couple_id });
       return { data: q.single ? row : [row] };
@@ -136,7 +138,7 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
   const backend = be;
 
   const A = await openUser(browser, backend, USERS.alice, { port });
-  const Bo = await openUser(browser, backend, USERS.bob, { port });
+  let Bo = await openUser(browser, backend, USERS.bob, { port });
   await openChat(A); await openChat(Bo);
 
   check("both people reach the app after sign-in (no reload loop)", true);
@@ -166,7 +168,7 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
   const menuItems = async (p, text) => {
     await p.page.locator("#messages-list .message", { hasText: text }).first().hover();
     await p.page.locator("#messages-list .message", { hasText: text }).first().locator(".msg-more").click();
-    const items = await p.page.$$eval("#msg-menu button", b => b.map(x => x.dataset.action));
+    const items = await p.page.$$eval("#msg-menu button[data-action]", b => b.map(x => x.dataset.action));
     await p.page.keyboard.press("Escape"); return items;
   };
   check("sender menu: reply, copy, edit, delete", JSON.stringify(await menuItems(A, "hello Bob")) === JSON.stringify(["reply", "copy", "edit", "delete"]));
@@ -266,9 +268,85 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
   await sleep(500);
   check("activity does not flood the database with last-seen writes", be.handle.touches - touchesBefore <= 1, `extra writes: ${be.handle.touches - touchesBefore}`);
 
+
+  Bo = await openUser(browser, backend, USERS.bob, { port });
+  await openChat(Bo);
+  await openChat(A);
+  // ---- Telegram-style features ----------------------------------------------------------------
+  check("day separator 'Today' is shown", (await A.page.locator(".day-sep span", { hasText: "Today" }).count()) >= 1);
+  check("message text direction follows the language of the text (dir=auto)", (await A.page.$eval(".msg-text", e => e.getAttribute("dir"))) === "auto");
+
+  // multi-line + links
+  const before = be.db.messages.length;
+  await A.page.fill("#message-input", "line one"); await A.page.keyboard.press("Shift+Enter"); await A.page.keyboard.type("line two");
+  check("Shift+Enter makes a new line and does not send", be.db.messages.length === before && (await A.page.inputValue("#message-input")) === "line one\nline two");
+  await A.page.keyboard.press("Enter");
+  check("Enter sends the multi-line message intact", await until(async () => be.db.messages.some(m => m.body === "line one\nline two")));
+  check("the box shrinks back after sending", await until(async () => await A.page.$eval("#message-input", e => e.value === "" && e.offsetHeight < 80)));
+  await A.page.fill("#message-input", "see https://example.com/x?a=1&b=2. or javascript:alert(1) or <b>x</b>"); await A.page.keyboard.press("Enter");
+  await until(async () => (await A.page.locator("#messages-list .message", { hasText: "see https" }).count()) === 1);
+  const linkMsg = A.page.locator("#messages-list .message", { hasText: "see https" });
+  check("a web address becomes a safe link (no trailing dot, opens in a new tab)", await linkMsg.locator("a").first().evaluate(a => a.getAttribute("href") === "https://example.com/x?a=1&b=2" && a.rel.includes("noopener") && a.target === "_blank"));
+  check("javascript: and HTML are never turned into links or markup", (await linkMsg.locator("a").count()) === 1 && (await linkMsg.locator("b").count()) === 0);
+
+  // photo from A, caption, preview, lightbox
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await A.page.setInputFiles("#chat-file", { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
+  check("a PDF is refused with a clear message and nothing is attached", (await A.page.$eval("#attach-preview", e => e.classList.contains("hidden"))) && /isn't supported|Only images/.test(await A.page.textContent("#toast")));
+  await A.page.setInputFiles("#chat-file", { name: "love.png", mimeType: "image/png", buffer: PNG });
+  check("choosing a photo shows a preview chip", !(await A.page.$eval("#attach-preview", e => e.classList.contains("hidden"))) && (await A.page.textContent("#attach-preview")).includes("love.png"));
+  await A.page.fill("#message-input", "our first photo"); await A.page.click(".send-button");
+  check("the photo message is saved with a file inside the couple's own folder", await until(async () => be.db.messages.some(m => m.media_type === "image/png" && m.media_path.startsWith(`${COUPLE}/chat/`) && m.body === "our first photo")));
+  check("preview chip closes after sending", await until(async () => await A.page.$eval("#attach-preview", e => e.classList.contains("hidden"))));
+  check("B sees the photo, with its caption, in real time", await until(async () => (await Bo.page.locator("#messages-list .message.has-media img.chat-img[src^='data:']", {}).count()) === 1 && (await Bo.page.locator(".message.has-media .msg-text", { hasText: "our first photo" }).count()) === 1));
+  await Bo.page.locator(".chat-img").first().click();
+  check("tapping the photo opens it full screen", !(await Bo.page.$eval("#lightbox", e => e.classList.contains("hidden"))) && (await Bo.page.$eval("#lightbox-img", e => e.src.startsWith("data:"))));
+  await Bo.page.keyboard.press("Escape");
+  check("Escape closes the full-screen photo", await Bo.page.$eval("#lightbox", e => e.classList.contains("hidden")));
+  // photo without any text
+  await A.page.setInputFiles("#chat-file", { name: "clip.mp4", mimeType: "video/mp4", buffer: Buffer.from("fake") });
+  await A.page.click(".send-button");
+  check("a video can be sent with no text at all", await until(async () => be.db.messages.some(m => m.media_type === "video/mp4" && m.body === "")));
+  check("B sees a video player", await until(async () => (await Bo.page.locator("video.chat-video").count()) === 1));
+
+  // reactions
+  const target = "are you there?";
+  await Bo.page.locator("#messages-list .message", { hasText: target }).first().hover();
+  await Bo.page.locator("#messages-list .message", { hasText: target }).first().locator(".msg-more").click();
+  check("the menu has an emoji bar with 8 reactions", (await Bo.page.locator("#msg-menu .react-btn").count()) === 8);
+  await Bo.page.click('#msg-menu [data-react="❤️"]');
+  check("B's reaction shows under the message for B", await until(async () => (await Bo.page.locator("#messages-list .message", { hasText: target }).locator(".reaction-chip.mine", { hasText: "❤️" }).count()) === 1));
+  check("…and for A, in real time (not marked as A's own)", await until(async () => (await A.page.locator("#messages-list .message", { hasText: target }).locator(".reaction-chip:not(.mine)", { hasText: "❤️" }).count()) === 1));
+  await A.page.locator("#messages-list .message", { hasText: target }).first().dblclick({ position: { x: 20, y: 10 } });
+  check("double-click gives a ❤️ (counter becomes 2)", await until(async () => /2/.test(await A.page.locator("#messages-list .message", { hasText: target }).locator(".reaction-chip").first().textContent())));
+  await Bo.page.locator("#messages-list .message", { hasText: target }).locator(".reaction-chip.mine").click();
+  check("tapping your own reaction removes it (counter back to 1)", await until(async () => /1/.test(await Bo.page.locator("#messages-list .message", { hasText: target }).locator(".reaction-chip").first().textContent())));
+  check("a removed reaction is only emptied, never deleted from the database", be.db.message_reactions.length === 2 && be.db.message_reactions.some(r => r.emoji === null));
+
+  // typing indicator
+  await A.page.click("#message-input"); await A.page.keyboard.type("typing something", { delay: 25 });
+  check("B sees 'typing…' while A writes", await until(async () => (await Bo.page.textContent("#partner-status-text")).includes("typing…")));
+  check("typing stops showing a few seconds after A stops", await until(async () => !(await Bo.page.textContent("#partner-status-text")).includes("typing…"), 6000));
+  await A.page.fill("#message-input", "");
+
+  // unread count in the tab title + jump-to-bottom button
+  await Bo.page.click('.nav-item[data-page="home"]');
+  await A.page.fill("#message-input", "unread one"); await A.page.keyboard.press("Enter");
+  check("tab title shows how many messages are waiting", await until(async () => (await Bo.page.title()).startsWith("(1)")));
+  await openChat(Bo);
+  check("opening the chat clears the title counter", await until(async () => !(await Bo.page.title()).startsWith("(")));
+  await Bo.page.evaluate(() => { document.getElementById("messages-list").scrollTop = 0; });
+  await until(async () => !(await Bo.page.$eval("#jump-bottom", e => e.classList.contains("hidden"))));
+  check("scrolled up: the jump-to-latest button appears", !(await Bo.page.$eval("#jump-bottom", e => e.classList.contains("hidden"))));
+  await A.page.fill("#message-input", "while you scroll"); await A.page.keyboard.press("Enter");
+  check("it counts the new messages you have not seen", await until(async () => (await Bo.page.textContent("#jump-badge")).trim() === "1"));
+  await Bo.page.click("#jump-bottom");
+  check("tapping it returns to the bottom and the button hides", await until(async () => await Bo.page.$eval("#jump-bottom", e => e.classList.contains("hidden"))));
+
   // 11. language switch (A)
   await A.page.click("#lang-toggle");
   check("Persian: page becomes right-to-left", (await A.page.evaluate(() => document.documentElement.dir + "/" + document.documentElement.lang)) === "rtl/fa");
+  check("Persian: day label and typing/photo texts are translated", (await A.page.locator(".day-sep span", { hasText: "امروز" }).count()) >= 1);
   check("Persian: navigation and heading are translated", (await A.page.textContent('.nav-item[data-page="chat"]')).includes("گفتگوی ما") && (await A.page.textContent("#page-title")) === "گفتگوی ما");
   check("Persian: status text is translated", /بازدید|آنلاین|آفلاین/.test(await A.page.textContent("#partner-status-text")));
   check("Persian: dates use Persian digits", /[۰-۹]/.test(await A.page.$eval("#messages-list .message time", e => e.textContent)));
@@ -295,7 +373,7 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     await m.page.locator("#messages-list .message.mine").first().locator(".msg-more").click();
     const box = await m.page.$eval("#msg-menu", e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; });
     check("mobile: action menu stays fully inside the screen", box.l >= 0 && box.t >= 0 && box.r <= box.w && box.b <= box.h, JSON.stringify(box));
-    const tap = await m.page.$eval("#msg-menu button", e => e.getBoundingClientRect().height);
+    const tap = await m.page.$eval("#msg-menu button[data-action]", e => e.getBoundingClientRect().height);
     check("mobile: menu rows are comfortable to tap (>= 40px)", tap >= 40, `${tap}`);
     await m.page.keyboard.press("Escape");
     await m.page.click("#lang-toggle");
@@ -304,6 +382,41 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     await m.page.screenshot({ path: path.join(process.env.SHOT_DIR || "/tmp", "mobile-fa.png") });
     check("mobile: no JavaScript errors", m.errors.length === 0, m.errors.join(" | "));
     await m.ctx.close();
+  }
+
+
+  // ================================================================ many messages: load earlier
+  {
+    const be4 = makeBackend();
+    const base = Date.now() - 200 * 60000;
+    for (let i = 0; i < 160; i++) be4.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: i % 2 ? USERS.alice.id : USERS.bob.id, body: `history ${i}`, created_at: new Date(base + i * 60000).toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    const h = await openUser(browser, be4, USERS.alice, { port });
+    await openChat(h);
+    await until(async () => (await h.page.locator("#messages-list .message").count()) === 150);
+    check("a long history opens with the newest 150 messages and a 'load earlier' button", (await h.page.locator("#messages-list .message").count()) === 150 && (await h.page.locator("#load-more").count()) === 1);
+    check("the newest message is the one at the bottom", (await texts(h)).at(-1) === "history 159");
+    await h.page.evaluate(() => { document.getElementById("messages-list").scrollTop = 0; });
+    await h.page.click("#load-more");
+    check("loading earlier shows the remaining 10 and the button goes away", await until(async () => (await h.page.locator("#messages-list .message").count()) === 160 && (await h.page.locator("#load-more").count()) === 0));
+    check("the oldest message is now first", (await texts(h))[0] === "history 0");
+    await h.ctx.close();
+  }
+
+  // ================================================================ only migration 001 applied (no 002 yet)
+  {
+    const be5 = makeBackend({ chat2: false });
+    be5.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "hi from Bob", created_at: new Date().toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    const q = await openUser(browser, be5, USERS.alice, { port });
+    await openChat(q);
+    await until(async () => (await texts(q)).includes("hi from Bob"));
+    check("001 only: attach button stays hidden", await q.page.$eval("#attach-btn", e => e.classList.contains("hidden")));
+    await q.page.locator("#messages-list .message").first().hover(); await q.page.locator("#messages-list .message").first().locator(".msg-more").click();
+    check("001 only: menu has no emoji bar but reply still works", (await q.page.locator("#msg-menu .react-bar").count()) === 0 && (await q.page.locator('#msg-menu [data-action="reply"]').count()) === 1);
+    await q.page.keyboard.press("Escape");
+    await q.page.fill("#message-input", "works"); await q.page.keyboard.press("Enter");
+    check("001 only: sending a message works and carries no media fields", await until(async () => be5.db.messages.some(m => m.body === "works" && !m.media_path)));
+    check("001 only: no JavaScript errors", q.errors.length === 0, q.errors.join(" | "));
+    await q.ctx.close();
   }
 
   // ================================================================ old database (migration not applied yet)

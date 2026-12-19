@@ -28,6 +28,7 @@ class Query {
   upsert(rows, opts) { this.q.action = "upsert"; this.q.row = rows; this.q.opts = opts; return this; }
   eq(col, val) { this.q.filters.push(["eq", col, val]); return this; }
   in(col, val) { this.q.filters.push(["in", col, val]); return this; }
+  lt(col, val) { this.q.filters.push(["lt", col, val]); return this; }
   order(col, o) { this.q.order = [col, o?.ascending !== false]; return this; }
   limit(n) { this.q.limit = n; return this; }
   range(a, b) { this.q.range = [a, b]; return this; }
