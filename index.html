@@ -12,6 +12,11 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="My Love" />
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -27,7 +32,7 @@
       </div>
       <div class="auth-panel">
         <button id="auth-lang-toggle" class="lang-toggle auth-lang" type="button" data-i18n="lang.label" data-i18n-title="lang.switch" data-i18n-aria="lang.switch">فا</button>
-        <div class="brand"><span class="brand-mark">m<span>♥</span></span><span>my love</span></div>
+        <div class="brand"><span class="brand-mark"><img src="./icons/logo-mark-128.png" alt="" width="40" height="40" decoding="async"></span><span>my love</span></div>
         <div class="auth-heading">
           <span class="eyebrow" data-i18n="auth.eyebrow">WELCOME TO YOUR SPACE</span>
           <h2 id="auth-title" data-i18n="auth.titleIn">Come on in.</h2>
@@ -47,7 +52,7 @@
 
     <section id="setup-view" class="setup-shell hidden">
       <div class="setup-card">
-        <div class="brand"><span class="brand-mark">m<span>♥</span></span><span>my love</span></div>
+        <div class="brand"><span class="brand-mark"><img src="./icons/logo-mark-128.png" alt="" width="40" height="40" decoding="async"></span><span>my love</span></div>
         <span class="eyebrow" data-i18n="setup.eyebrow">YOUR LITTLE UNIVERSE</span>
         <h2 data-i18n="setup.title">Let's make it yours.</h2>
         <p class="muted" data-i18n="setup.text">Your account is ready. To keep this space private, the two accounts need to be connected to the same couple space by the owner in the database setup step.</p>
@@ -59,7 +64,7 @@
 
     <section id="main-view" class="app-shell hidden">
       <aside class="sidebar">
-        <div class="brand side-brand"><span class="brand-mark">m<span>♥</span></span><span>my love</span></div>
+        <div class="brand side-brand"><span class="brand-mark"><img src="./icons/logo-mark-128.png" alt="" width="40" height="40" decoding="async"></span><span>my love</span></div>
         <div class="side-label" data-i18n="side.label">YOUR LITTLE WORLD</div>
         <nav class="nav-list" aria-label="Main navigation">
           <button class="nav-item active" data-page="home"><span>⌂</span> <bdi data-i18n="nav.home">Home</bdi></button>
@@ -76,7 +81,8 @@
 
       <div class="main-column">
         <header class="topbar">
-          <div><span class="eyebrow" id="top-eyebrow">A LITTLE HELLO</span><h2 id="page-title">Our little world</h2></div>
+          <img class="top-logo" src="./icons/logo-mark-128.png" alt="My Love" width="52" height="52" decoding="async">
+          <div class="top-title"><span class="eyebrow" id="top-eyebrow">A LITTLE HELLO</span><h2 id="page-title">Our little world</h2></div>
           <div class="top-actions"><span class="today" id="today-label"></span><button id="lang-toggle" class="lang-toggle" type="button" data-i18n="lang.label" data-i18n-title="lang.switch" data-i18n-aria="lang.switch">فا</button><button id="profile-chip" class="profile-chip" type="button"><span class="avatar small" id="top-avatar">Y</span><span id="top-name">You</span></button></div>
         </header>
 
