@@ -22,13 +22,14 @@ window.__push = (ev) => {
 
 class Query {
   constructor(table) { this.q = { table, filters: [], action: "select" }; }
-  select() { if (this.q.action === "select") this.q.action = "select"; else this.q.returning = true; return this; }
+  select(cols) { if (this.q.action === "select") this.q.cols = cols || ""; else this.q.returning = true; return this; }
   insert(row) { this.q.action = "insert"; this.q.row = row; return this; }
   update(row) { this.q.action = "update"; this.q.row = row; return this; }
   upsert(rows, opts) { this.q.action = "upsert"; this.q.row = rows; this.q.opts = opts; return this; }
   eq(col, val) { this.q.filters.push(["eq", col, val]); return this; }
   in(col, val) { this.q.filters.push(["in", col, val]); return this; }
   lt(col, val) { this.q.filters.push(["lt", col, val]); return this; }
+  gt(col, val) { this.q.filters.push(["gt", col, val]); return this; }
   order(col, o) { this.q.order = [col, o?.ascending !== false]; return this; }
   limit(n) { this.q.limit = n; return this; }
   range(a, b) { this.q.range = [a, b]; return this; }
@@ -60,13 +61,20 @@ export function createClient() {
     auth: {
       getSession: async () => ({ data: { session } }),
       onAuthStateChange: (cb) => { listeners.push(cb); return { data: { subscription: { unsubscribe() {} } } }; },
-      signOut: async () => { localStorage.removeItem("mock.user"); listeners.forEach(cb => cb("SIGNED_OUT", null)); },
-      signInWithPassword: async () => ({ error: null }), signUp: async () => ({ data: {}, error: null })
+      signOut: async () => { const cur = localStorage.getItem("mock.user"); if (cur) localStorage.setItem("mock.user.last", cur); localStorage.removeItem("mock.user"); listeners.forEach(cb => cb("SIGNED_OUT", null)); },
+      signInWithPassword: async ({ password }) => {
+        if (password !== "old-pass-123") return { error: { message: "Invalid login credentials" } };
+        const last = localStorage.getItem("mock.user.last") || localStorage.getItem("mock.user");
+        if (last && !localStorage.getItem("mock.user")) { localStorage.setItem("mock.user", last); const u = JSON.parse(last); listeners.forEach(cb => cb("SIGNED_IN", { user: { id: u.id, email: u.email }, access_token: "test-token" })); }
+        return { error: null };
+      },
+      updateUser: async (attrs, opts) => { await window.__rpc(JSON.stringify({ type: "auth_update", attrs, opts })); return { data: { user: {} }, error: null }; },
+      signUp: async () => ({ data: {}, error: null })
     },
     from: (t) => new Query(t),
     rpc: async (name) => { const o = JSON.parse(await window.__rpc(JSON.stringify({ type: "rpc", name }))); return o.error ? { data: null, error: { message: o.error } } : { data: o.data, error: null }; },
     channel: (name, opts) => new Channel(name, opts),
     removeChannel: (ch) => { presenceCbs.delete(ch.name); window.__rpc(JSON.stringify({ type: "leave", topic: ch.name, key: ch.opts?.config?.presence?.key })); },
-    storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }, error: null }), upload: async () => ({ error: null }) }) }
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }, error: null }), upload: async (path, blob, opts) => { await window.__rpc(JSON.stringify({ type: "upload", path, size: blob.size, contentType: opts?.contentType })); return { error: null }; } }) }
   };
 }

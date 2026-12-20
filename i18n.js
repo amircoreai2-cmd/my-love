@@ -62,6 +62,28 @@ const STRINGS = {
     "chat.sent": "Sent", "chat.read": "Read",
     "chat.notLoaded": "The original message isn't loaded here.",
     "chat.updated": "Message updated", "chat.removed": "Message deleted",
+    "page.settings.eyebrow": "YOUR CORNER", "page.settings.title": "Settings", "set.open": "Settings",
+    "set.eyebrow": "YOUR CORNER", "set.title": "Settings", "set.sub": "Your photo, your name, your sign-in details and the picture on our home page.",
+    "set.profile": "Profile", "set.avatarPick": "Choose photo", "set.avatarRemove": "Remove photo",
+    "set.avatarHint": "Any photo works: we crop it to a circle and shrink it. Without a photo, your first letter is shown.",
+    "set.name": "Your name", "set.saveName": "Save name", "set.saving": "Saving…", "set.nameSaved": "Name saved ✓", "set.nameBad": "The name must be 1 to 40 characters.",
+    "set.avatarSaved": "Photo updated ✓", "set.avatarRemoved": "Photo removed",
+    "set.home": "Home picture", "set.homeHint": "This is the big picture on the Home page. Best size: 1600 × 900 px (landscape, 16:9). Any photo works, we resize it. Keep the main subject in the middle, phones show the centre. The texts stay on top of it.",
+    "set.homePick": "Choose picture", "set.homeReset": "Use the original picture", "set.homeSaved": "Home picture updated for both of you ✓", "set.homeResetDone": "Original picture restored",
+    "set.emailTitle": "Email", "set.emailNow": "Current email:", "set.newEmail": "New email address", "set.curPass": "Current password", "set.changeEmail": "Change email",
+    "set.emailBad": "Please enter a valid email address.", "set.emailSame": "That is already your email address.",
+    "set.emailSent": "We sent a confirmation link to {email}. Open it (and the one sent to your old address, if you get one): the change is finished after that. Until then keep signing in with your old email.",
+    "set.passTitle": "Password", "set.newPass": "New password", "set.newPass2": "Repeat the new password", "set.changePass": "Change password",
+    "set.passShort": "The new password needs at least 8 characters.", "set.passMismatch": "The two new passwords are not the same.", "set.passSame": "The new password must be different from the current one.",
+    "set.passDone": "Password changed ✓ Use the new one the next time you sign in.", "set.wrongPass": "The current password is not right.", "set.needPass": "Please type your current password.",
+    "set.needUpdate": "This needs the latest database update (migration 004).", "set.imgError": "That picture could not be read. Try a JPG or PNG.",
+    "news.title": "While you were away", "news.sub": "What is new since your last visit", "news.clear": "Mark all as seen",
+    "news.msg1": "1 new message", "news.msgN": "{n} new messages", "news.mem1": "1 new memory", "news.memN": "{n} new memories",
+    "news.date1": "1 new special date", "news.dateN": "{n} new special dates", "news.gift1": "1 new gift", "news.giftN": "{n} new gifts",
+    "news.from": "from {name}", "toast.msg": "{name}: {text}", "toast.gift": "{name} sent you a gift: {title}", "toast.memory": "{name} added a memory", "toast.date": "{name} added a special date: {title}",
+    "auth.welcomeBack": "Welcome back", "auth.welcomeSub": "Enter your password to continue.", "auth.lockedTitle": "Locked", "auth.lockedSub": "You left the app, so it locked itself. Enter your password to open it.",
+    "auth.unlock": "Unlock", "auth.otherEmail": "Use a different email", "auth.lockedOut": "Not you? Sign out", "auth.wrongPass": "That password is not right.", "auth.helloName": "Hello, {name}",
+    "lock.title": "App lock", "lock.toggle": "Lock the app when I leave it", "lock.hint": "After you switch away for 30 seconds, close the page or refresh it, your password is asked again before anything is shown.", "lock.now": "Lock now", "set.signOut": "Sign out",
     "status.online": "Online", "status.offline": "Offline", "status.lastSeen": "Last seen {when}",
     "time.justNow": "just now", "time.todayAt": "today at {time}", "time.yesterdayAt": "yesterday at {time}", "time.dateAt": "{date} at {time}",
     "mem.eyebrow": "COLLECT THE MOMENTS", "mem.title": "Our memory book",
@@ -158,6 +180,28 @@ const STRINGS = {
     "chat.sent": "ارسال‌شده", "chat.read": "خوانده‌شده",
     "chat.notLoaded": "پیام اصلی در این فهرست بارگذاری نشده است.",
     "chat.updated": "پیام ویرایش شد", "chat.removed": "پیام حذف شد",
+    "page.settings.eyebrow": "گوشهٔ شما", "page.settings.title": "تنظیمات", "set.open": "تنظیمات",
+    "set.eyebrow": "گوشهٔ شما", "set.title": "تنظیمات", "set.sub": "عکس پروفایل، نام، اطلاعات ورود و عکس صفحهٔ اصلی.",
+    "set.profile": "پروفایل", "set.avatarPick": "انتخاب عکس", "set.avatarRemove": "برداشتن عکس",
+    "set.avatarHint": "هر عکسی خوب است: خودمان آن را گرد می‌بریم و کوچک می‌کنیم. بدون عکس، حرف اول نامتان نمایش داده می‌شود.",
+    "set.name": "نام شما", "set.saveName": "ذخیرهٔ نام", "set.saving": "در حال ذخیره…", "set.nameSaved": "نام ذخیره شد ✓", "set.nameBad": "نام باید بین ۱ تا ۴۰ نویسه باشد.",
+    "set.avatarSaved": "عکس به‌روز شد ✓", "set.avatarRemoved": "عکس برداشته شد",
+    "set.home": "عکس صفحهٔ اصلی", "set.homeHint": "این همان عکس بزرگ صفحهٔ «خانه» است. بهترین اندازه: ۱۶۰۰ × ۹۰۰ پیکسل (افقی، ۱۶:۹). هر عکسی را می‌پذیریم و خودمان اندازه‌اش را تنظیم می‌کنیم. بخش مهم عکس را وسط بگذارید، چون گوشی وسط عکس را نشان می‌دهد. نوشته‌ها روی عکس می‌مانند.",
+    "set.homePick": "انتخاب عکس", "set.homeReset": "برگشت به عکس اصلی", "set.homeSaved": "عکس صفحهٔ اصلی برای هر دوی شما عوض شد ✓", "set.homeResetDone": "عکس اصلی برگشت",
+    "set.emailTitle": "ایمیل", "set.emailNow": "ایمیل فعلی:", "set.newEmail": "نشانی ایمیل جدید", "set.curPass": "رمز عبور فعلی", "set.changeEmail": "تغییر ایمیل",
+    "set.emailBad": "یک نشانی ایمیل درست وارد کنید.", "set.emailSame": "این همان ایمیل فعلی شماست.",
+    "set.emailSent": "پیوند تأیید به {email} فرستاده شد. آن را باز کنید (و اگر به ایمیل قبلی‌تان هم چیزی آمد، آن را هم تأیید کنید). تغییر بعد از آن کامل می‌شود. تا آن موقع با ایمیل قبلی وارد شوید.",
+    "set.passTitle": "رمز عبور", "set.newPass": "رمز عبور جدید", "set.newPass2": "تکرار رمز عبور جدید", "set.changePass": "تغییر رمز عبور",
+    "set.passShort": "رمز جدید باید دست‌کم ۸ نویسه باشد.", "set.passMismatch": "دو رمز جدید یکسان نیستند.", "set.passSame": "رمز جدید باید با رمز فعلی فرق داشته باشد.",
+    "set.passDone": "رمز عبور عوض شد ✓ دفعهٔ بعد با رمز جدید وارد شوید.", "set.wrongPass": "رمز عبور فعلی درست نیست.", "set.needPass": "رمز عبور فعلی را بنویسید.",
+    "set.needUpdate": "این کار به آخرین به‌روزرسانی دیتابیس (migration 004) نیاز دارد.", "set.imgError": "این عکس خوانده نشد. یک JPG یا PNG امتحان کنید.",
+    "news.title": "تا نبودی", "news.sub": "چه چیزی از آخرین بازدیدت تازه شده", "news.clear": "همه را دیدم",
+    "news.msg1": "۱ پیام جدید", "news.msgN": "{n} پیام جدید", "news.mem1": "۱ خاطره جدید", "news.memN": "{n} خاطره جدید",
+    "news.date1": "۱ روز مهم جدید", "news.dateN": "{n} روز مهم جدید", "news.gift1": "۱ هدیه جدید", "news.giftN": "{n} هدیه جدید",
+    "news.from": "از {name}", "toast.msg": "{name}: {text}", "toast.gift": "{name} یک هدیه فرستاد: {title}", "toast.memory": "{name} یک خاطره اضافه کرد", "toast.date": "{name} یک روز مهم اضافه کرد: {title}",
+    "auth.welcomeBack": "خوش برگشتی", "auth.welcomeSub": "برای ادامه رمز عبورت را بزن.", "auth.lockedTitle": "قفل شد", "auth.lockedSub": "از برنامه بیرون رفتی و خودش قفل شد. برای باز کردن رمز عبورت را بزن.",
+    "auth.unlock": "باز کردن قفل", "auth.otherEmail": "ورود با ایمیل دیگر", "auth.lockedOut": "تو نیستی؟ خروج", "auth.wrongPass": "رمز عبور درست نیست.", "auth.helloName": "سلام {name}",
+    "lock.title": "قفل برنامه", "lock.toggle": "وقتی از برنامه بیرون می‌روم قفل شود", "lock.hint": "اگر ۳۰ ثانیه از برنامه بیرون بروی، صفحه را ببندی یا تازه کنی، قبل از نمایش هر چیزی دوباره رمز عبور پرسیده می‌شود.", "lock.now": "همین الان قفل کن", "set.signOut": "خروج از حساب",
     "status.online": "آنلاین", "status.offline": "آفلاین", "status.lastSeen": "آخرین بازدید {when}",
     "time.justNow": "هم‌اکنون", "time.todayAt": "امروز ساعت {time}", "time.yesterdayAt": "دیروز ساعت {time}", "time.dateAt": "{date} ساعت {time}",
     "mem.eyebrow": "لحظه‌ها را جمع کنید", "mem.title": "دفتر خاطرات ما",
@@ -225,21 +269,15 @@ const locale = () => (current === "fa" ? "fa-IR" : (navigator.language || "en").
 export const nf = (n) => new Intl.NumberFormat(locale()).format(n);
 export const dateLabel = (v) => new Date(v).toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" });
 export const timeLabel = (v) => new Date(v).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
-export const weekdayLabel = (d) => d.toLocaleDateString(locale(), { weekday: "short", month: "short", day: "numeric" });
+export const weekdayLabel = (d) => d.toLocaleDateString(locale(), { weekday: "short", year: "numeric", month: "short", day: "numeric" });
 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-// "just now" · "5 minutes ago" · "today at 14:05" · "yesterday at 21:40" · "Dec 3, 2026 at 09:10"
-export function lastSeenLabel(value, now = new Date()) {
+// "Sat, Dec 19, 2026 at 09:48 PM"  (Persian: Jalali date + Persian digits)
+const fullDate = (v) => new Date(v).toLocaleDateString(locale(), { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+export function lastSeenLabel(value) {
   const d = new Date(value);
-  const mins = Math.floor((now - d) / 60000);
-  if (mins < 1) return t("time.justNow");
-  if (mins < 60) return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-mins, "minute");
-  const time = timeLabel(d);
-  if (sameDay(d, now)) return t("time.todayAt", { time });
-  const y = new Date(now); y.setDate(y.getDate() - 1);
-  if (sameDay(d, y)) return t("time.yesterdayAt", { time });
-  return t("time.dateAt", { date: dateLabel(d), time });
+  return t("time.dateAt", { date: fullDate(d), time: timeLabel(d) });
 }
 
 // Fills every element that declares its text with data-i18n* attributes.

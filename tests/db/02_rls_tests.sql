@@ -284,6 +284,43 @@ set role anon;
 select tap.expect_err('anon cannot read reactions', 'select 1 from public.message_reactions', 'permission denied%');
 reset role;
 
+-- ====================== PROFILE + HOME PICTURE (migration 004) ======================
+set role authenticated;
+select tap.login('aaaaaaaa-0000-0000-0000-00000000000a');
+select tap.expect_rows('A can change her own name (trimmed)', $$update public.couple_members set display_name = '  Alicia  ' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, 1);
+select tap.check('the name was trimmed by the database', (select display_name = 'Alicia' from public.couple_members where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'));
+select tap.expect_err('empty name is refused', $$update public.couple_members set display_name = '   ' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, '%1 to 40%');
+select tap.expect_err('a 41-character name is refused', $$update public.couple_members set display_name = repeat('x',41) where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, '%1 to 40%');
+select tap.expect_rows('A cannot rename B (no row is touched)', $$update public.couple_members set display_name = 'Hacked' where user_id = 'bbbbbbbb-0000-0000-0000-00000000000b'$$, 0);
+select tap.expect_err('A cannot move herself into another couple', $$update public.couple_members set couple_id = 'c2c2c2c2-0000-0000-0000-000000000002' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, 'permission denied%');
+select tap.expect_err('A cannot change her user_id', $$update public.couple_members set user_id = 'bbbbbbbb-0000-0000-0000-00000000000b' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, 'permission denied%');
+select tap.expect_rows('A can set her profile photo inside her own folder', $$update public.couple_members set avatar_path = 'c1c1c1c1-0000-0000-0000-000000000001/avatars/a-1.jpg' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, 1);
+select tap.expect_err('a photo path in another couple folder is refused', $$update public.couple_members set avatar_path = 'c2c2c2c2-0000-0000-0000-000000000002/avatars/a.jpg' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, '%Invalid photo path%');
+select tap.expect_err('a photo path outside /avatars/ is refused', $$update public.couple_members set avatar_path = 'c1c1c1c1-0000-0000-0000-000000000001/chat/a.jpg' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, '%Invalid photo path%');
+select tap.expect_err('a path with .. is refused', $$update public.couple_members set avatar_path = 'c1c1c1c1-0000-0000-0000-000000000001/avatars/../x.jpg' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, '%Invalid photo path%');
+select tap.expect_rows('A can remove her photo again', $$update public.couple_members set avatar_path = null where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, 1);
+update public.couple_members set avatar_path = 'c1c1c1c1-0000-0000-0000-000000000001/avatars/a-1.jpg' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+select tap.expect_rows('A can set the home picture', $$update public.couples set hero_path = 'c1c1c1c1-0000-0000-0000-000000000001/hero/h-1.jpg' where id = 'c1c1c1c1-0000-0000-0000-000000000001'$$, 1);
+select tap.expect_err('home picture must live in the hero folder', $$update public.couples set hero_path = 'c1c1c1c1-0000-0000-0000-000000000001/avatars/h.jpg' where id = 'c1c1c1c1-0000-0000-0000-000000000001'$$, '%Invalid picture path%');
+select tap.expect_err('A cannot rename the couple space', $$update public.couples set title = 'Mine' where id = 'c1c1c1c1-0000-0000-0000-000000000001'$$, 'permission denied%');
+select tap.expect_rows('A cannot change the other couple picture', $$update public.couples set hero_path = 'c2c2c2c2-0000-0000-0000-000000000002/hero/x.jpg' where id = 'c2c2c2c2-0000-0000-0000-000000000002'$$, 0);
+reset role;
+set role authenticated;
+select tap.login('bbbbbbbb-0000-0000-0000-00000000000b');
+select tap.check('B sees A''s new name and photo', (select count(*) = 1 from public.couple_members where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and display_name = 'Alicia' and avatar_path = 'c1c1c1c1-0000-0000-0000-000000000001/avatars/a-1.jpg'));
+select tap.check('B sees the shared home picture', (select hero_path = 'c1c1c1c1-0000-0000-0000-000000000001/hero/h-1.jpg' from public.couples where id = 'c1c1c1c1-0000-0000-0000-000000000001'));
+select tap.expect_rows('B can change the shared home picture too', $$update public.couples set hero_path = 'c1c1c1c1-0000-0000-0000-000000000001/hero/h-2.jpg' where id = 'c1c1c1c1-0000-0000-0000-000000000001'$$, 1);
+reset role;
+set role authenticated;
+select tap.login('cccccccc-0000-0000-0000-00000000000c');
+select tap.expect_rows('outsider cannot change any profile', $$update public.couple_members set display_name = 'x' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$$, 0);
+select tap.expect_rows('outsider cannot change the home picture', $$update public.couples set hero_path = 'c1c1c1c1-0000-0000-0000-000000000001/hero/evil.jpg' where id = 'c1c1c1c1-0000-0000-0000-000000000001'$$, 0);
+reset role;
+set role anon;
+select tap.expect_err('anon cannot change a profile', $$update public.couple_members set display_name = 'x'$$, 'permission denied%');
+select tap.expect_err('anon cannot change the home picture', $$update public.couples set hero_path = 'x'$$, 'permission denied%');
+reset role;
+
 -- ============================ FOREVER (superuser) =============================
 select tap.expect_err('even the database owner cannot delete a message', $$delete from public.messages where id='00000000-0000-0000-0000-0000000000a1'$$, '%keeps everything forever%');
 select tap.expect_err('nobody can delete a whole couple (cascade is refused)', $$delete from public.couples where id='c1c1c1c1-0000-0000-0000-000000000001'$$, '%keeps everything forever%');

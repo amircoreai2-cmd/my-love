@@ -15,14 +15,14 @@ const server = http.createServer((req, res) => {
 const COUPLE = "couple-1";
 const USERS = { alice: { id: "u-alice", email: "alice@test", name: "Alice" }, bob: { id: "u-bob", email: "bob@test", name: "Bob" } };
 
-function makeBackend({ upgrade = true, chat2 = true } = {}) {
+function makeBackend({ upgrade = true, chat2 = true, profile = true } = {}) {
   const db = { messages: [], message_reads: [], member_presence: [], couple_members: [
     { couple_id: COUPLE, user_id: USERS.alice.id, display_name: "Alice" }, { couple_id: COUPLE, user_id: USERS.bob.id, display_name: "Bob" }
-  ], posts: [], special_dates: [], gifts: [], message_edits: [], message_reactions: [] };
+  ], couples: [{ id: COUPLE, title: "Our little world", hero_path: null }], posts: [], special_dates: [], gifts: [], message_edits: [], message_reactions: [] };
   const clients = [];            // { page, user }
   const presence = new Map();    // topic -> Map(key -> meta[])
   let clock = Date.now();
-  const tick = () => new Date(clock += 1000).toISOString();
+  const tick = () => new Date(clock = Math.max(clock + 1000, Date.now())).toISOString();
   const push = async (ev) => { for (const c of clients) { try { await c.page.evaluate(e => window.__push(e), ev); } catch { /* page closed */ } } };
   const pushPresence = async (topic) => {
     const state = {}; for (const [k, v] of (presence.get(topic) || new Map())) state[k] = v;
@@ -34,7 +34,9 @@ function makeBackend({ upgrade = true, chat2 = true } = {}) {
     if (!rows) return { error: `unknown table ${q.table}` };
     if (!upgrade && ["message_reads", "member_presence"].includes(q.table)) return { error: "relation does not exist" };
     if (!chat2 && q.table === "message_reactions") return { error: "relation does not exist" };
-    const match = (r) => q.filters.every(([op, c, v]) => op === "eq" ? r[c] === v : op === "lt" ? r[c] < v : v.includes(r[c]));
+    if (!profile && /avatar_path|hero_path/.test(q.cols || "")) return { error: `column ${q.table}.${/avatar_path/.test(q.cols) ? "avatar_path" : "hero_path"} does not exist` };
+    if (!profile && q.action === "update" && ["couple_members", "couples"].includes(q.table)) return { error: "permission denied for table " + q.table };
+    const match = (r) => q.filters.every(([op, c, v]) => op === "eq" ? r[c] === v : op === "lt" ? r[c] < v : op === "gt" ? r[c] > v : v.includes(r[c]));
     if (q.action === "select") {
       let out = rows.filter(match);
       if (q.order) out = [...out].sort((a, b) => (a[q.order[0]] < b[q.order[0]] ? -1 : 1) * (q.order[1] ? 1 : -1));
@@ -55,7 +57,7 @@ function makeBackend({ upgrade = true, chat2 = true } = {}) {
       return { data: q.single ? row : [row] };
     }
     if (q.action === "update") {
-      const targets = rows.filter(match).filter(r => q.table !== "messages" || r.sender_id === me.id);
+      const targets = rows.filter(match).filter(r => q.table === "messages" ? r.sender_id === me.id : q.table === "couple_members" ? r.user_id === me.id : true);
       if (!targets.length) return q.single ? { error: "JSON object requested, multiple (or no) rows returned" } : { data: [] };
       for (const r of targets) {
         if (q.table === "messages") {
@@ -93,6 +95,8 @@ function makeBackend({ upgrade = true, chat2 = true } = {}) {
         return JSON.stringify({ data: row.last_seen_at });
       }
     }
+    if (m.type === "auth_update") { (handle.authUpdates = handle.authUpdates || []).push({ user: me.id, ...m.attrs }); return JSON.stringify({ data: "ok" }); }
+    if (m.type === "upload") { (handle.uploads = handle.uploads || []).push({ user: me.id, path: m.path, size: m.size, contentType: m.contentType }); return JSON.stringify({ data: "ok" }); }
     if (m.type === "track") {
       if (!presence.has(m.topic)) presence.set(m.topic, new Map());
       presence.get(m.topic).set(m.key, [m.meta]); handle.lastTopic = m.topic; handle.private = m.private;
@@ -112,13 +116,13 @@ const check = (label, ok, detail = "") => { results.push([ok, label, detail]); i
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 4000) { const end = Date.now() + ms; while (Date.now() < end) { try { if (await fn()) return true; } catch { /* retry */ } await sleep(60); } return false; }
 
-async function openUser(browser, backend, user, { viewport, lang, port } = {}) {
+async function openUser(browser, backend, user, { viewport, lang, port, lock = false } = {}) {
   const ctx = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 }, locale: lang === "fa" ? "fa-IR" : "en-US", serviceWorkers: "block" });
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
   await page.route(/googleapis|gstatic|unsplash/, r => r.abort());
   await page.route(/cdn\.jsdelivr\.net\/npm\/@supabase/, r => r.fulfill({ contentType: "text/javascript", body: MOCK }));
-  await page.addInitScript(u => { localStorage.setItem("mock.user", JSON.stringify(u)); }, user);
+  await page.addInitScript(([u, lk]) => { if (!localStorage.getItem("mock.user") && !localStorage.getItem("mock.user.last")) localStorage.setItem("mock.user", JSON.stringify(u)); if (!lk) localStorage.setItem("mylove.lock", "0"); }, [user, lock]);
   await page.exposeFunction("__rpc", (raw) => backend.handle(raw, user));
   backend.clients.push({ page, user });
   await page.goto(`http://localhost:${port}/`);
@@ -417,6 +421,114 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     check("001 only: sending a message works and carries no media fields", await until(async () => be5.db.messages.some(m => m.body === "works" && !m.media_path)));
     check("001 only: no JavaScript errors", q.errors.length === 0, q.errors.join(" | "));
     await q.ctx.close();
+  }
+
+
+  // ================================================================ notifications (badges, toast, summary on Home)
+  {
+    const be6 = makeBackend();
+    const al = await openUser(browser, be6, USERS.alice, { port });
+    const bobDo = (q) => be6.handle(JSON.stringify({ type: "query", q: { filters: [], ...q } }), USERS.bob);
+    await sleep(300);
+    check("nothing new at the start: no badge, no summary card", (await al.page.locator(".nav-badge:not(.hidden)").count()) === 0 && await al.page.$eval("#news-card", e => e.classList.contains("hidden")));
+    await bobDo({ table: "messages", action: "insert", row: { couple_id: COUPLE, sender_id: USERS.bob.id, body: "good morning my love" } });
+    check("a new message shows a toast with the sender and the text", await until(async () => /Bob: good morning my love/.test(await al.page.textContent("#toast"))));
+    await bobDo({ table: "gifts", action: "insert", row: { couple_id: COUPLE, sender_id: USERS.bob.id, gift_type: "letter", title: "A tiny letter", message: "hi" } });
+    check("a gift shows a toast with its title", await until(async () => /Bob sent you a gift: A tiny letter/.test(await al.page.textContent("#toast"))));
+    await bobDo({ table: "posts", action: "insert", row: { couple_id: COUPLE, author_id: USERS.bob.id, caption: "our beach day" } });
+    await bobDo({ table: "special_dates", action: "insert", row: { couple_id: COUPLE, created_by: USERS.bob.id, title: "Anniversary", event_date: "2027-02-14", note: "" } });
+    const badge = (s) => al.page.locator(`.sidebar .nav-badge[data-badge="${s}"]:not(.hidden)`).textContent().catch(() => null);
+    check("menu badges show 1 for chat, gifts, memories and dates", await until(async () => (await Promise.all(["chat", "gifts", "memories", "dates"].map(badge))).every(x => x === "1")));
+    check("the badges have the app's rose colour", (await al.page.$eval('.sidebar .nav-badge[data-badge="chat"]', e => getComputedStyle(e).backgroundImage)).includes("rgb(193, 115, 125)"));
+    if (process.env.SHOT_DIR) { await sleep(500); } if (process.env.SHOT_DIR) await al.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-news-home.png") });
+    check("Home summary lists four things with the sender's name", await until(async () => (await al.page.locator("#news-list .news-row").count()) === 4));
+    const summary = await al.page.textContent("#news-list");
+    check("summary says what came: message text, gift title, date title", /1 new message/.test(summary) && /good morning my love/.test(summary) && /A tiny letter/.test(summary) && /Anniversary/.test(summary) && /from Bob/.test(summary));
+    await al.page.locator('#news-list [data-go="gifts"]').click();
+    check("tapping a summary row opens that page and clears its badge", await until(async () => (await al.page.locator("#page-gifts.active").count()) === 1 && (await badge("gifts")) === null));
+    await al.page.locator('.sidebar [data-page="home"]').click();
+    check("the other news is still waiting on Home", (await al.page.locator("#news-list .news-row").count()) === 3);
+    await al.page.click("#news-clear");
+    check("'Mark all as seen' clears every badge and hides the card", await until(async () => (await al.page.locator(".nav-badge:not(.hidden)").count()) === 0 && await al.page.$eval("#news-card", e => e.classList.contains("hidden"))));
+    await openChat(al);
+    await bobDo({ table: "messages", action: "insert", row: { couple_id: COUPLE, sender_id: USERS.bob.id, body: "typed while you read" } });
+    await sleep(500);
+    check("a message that arrives while the chat is open makes no badge", (await al.page.locator(".nav-badge:not(.hidden)").count()) === 0);
+    await al.page.locator('.sidebar [data-page="gifts"]').click();
+    await bobDo({ table: "messages", action: "insert", row: { couple_id: COUPLE, sender_id: USERS.bob.id, body: "ping" } });
+    check("a message that arrives on another page makes the chat badge", await until(async () => (await badge("chat")) === "1"));
+    await al.page.locator('.sidebar [data-page="chat"]').click();
+    check("opening the chat clears it", await until(async () => (await badge("chat")) === null));
+    check("notifications: no JavaScript errors", al.errors.length === 0, al.errors.join(" | "));
+    await al.ctx.close();
+  }
+
+  // ================================================================ app lock + password-only sign-in
+  {
+    const be7 = makeBackend();
+    const lk = await openUser(browser, be7, USERS.alice, { port, lock: true });
+    check("lock: the first visit opens normally", true);
+    const hiddenFor = async (ms) => {
+      await lk.page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange")); });
+      await lk.page.evaluate((m) => { window.__realNow = window.__realNow || Date.now; Date.now = () => window.__realNow() + m; }, ms);
+      await lk.page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); });
+    };
+    await hiddenFor(5000);
+    check("lock: a short trip away (5 s) does not lock", await lk.page.$eval("#main-view", e => !e.classList.contains("hidden")));
+    await hiddenFor(45000);
+    check("lock: after 45 s away the app locks itself", await until(async () => await lk.page.$eval("#main-view", e => e.classList.contains("hidden")) && await lk.page.$eval("#auth-view", e => !e.classList.contains("hidden"))));
+    check("lock: only the password is asked (no email box, no sign-up link)", await lk.page.$eval("#email-field", e => e.classList.contains("hidden")) && await lk.page.$eval("#auth-switch-row", e => e.classList.contains("hidden")) && (await lk.page.textContent("#auth-title")) === "Locked");
+    check("lock: it greets the person by name and shows the email", /Hello, Alice/.test(await lk.page.textContent("#welcome-name")) && (await lk.page.textContent("#welcome-email")) === "alice@test");
+    check("lock: private content is gone from the page", (await lk.page.locator("#messages-list .message").count()) === 0);
+    await lk.page.fill("#auth-password", "wrong-password"); await lk.page.click("#auth-submit");
+    check("lock: a wrong password is refused with a clear message", await until(async () => /not right/.test(await lk.page.textContent("#auth-message"))) && await lk.page.$eval("#main-view", e => e.classList.contains("hidden")));
+    await lk.page.fill("#auth-password", "old-pass-123"); await lk.page.click("#auth-submit");
+    if (process.env.SHOT_DIR) { await sleep(500); } if (process.env.SHOT_DIR) await lk.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-lock-screen.png") });
+    check("lock: the right password opens the app again", await until(async () => await lk.page.$eval("#main-view", e => !e.classList.contains("hidden"))));
+    await lk.page.reload();
+    check("lock: refreshing the page locks it too", await until(async () => await lk.page.$eval("#auth-view", e => !e.classList.contains("hidden")) && (await lk.page.textContent("#auth-title")) === "Locked"));
+    await lk.page.fill("#auth-password", "old-pass-123"); await lk.page.click("#auth-submit");
+    await lk.page.waitForSelector("#main-view:not(.hidden)");
+    await lk.page.locator('.sidebar [data-page="settings"], #profile-chip').first().click();
+    await lk.page.waitForSelector("#page-settings.active");
+    if (process.env.SHOT_DIR) { await sleep(500); } if (process.env.SHOT_DIR) await lk.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-settings.png") });
+    check("lock: Settings has the lock switch (on by default)", await lk.page.isChecked("#lock-toggle"));
+    await lk.page.click("#lock-now");
+    check("lock: 'Lock now' locks at once", await until(async () => (await lk.page.textContent("#auth-title")) === "Locked"));
+    await lk.page.fill("#auth-password", "old-pass-123"); await lk.page.click("#auth-submit"); await lk.page.waitForSelector("#main-view:not(.hidden)");
+    await lk.page.locator("#profile-chip").click(); await lk.page.waitForSelector("#page-settings.active");
+    await lk.page.uncheck("#lock-toggle");
+    await lk.page.reload(); await lk.page.waitForSelector("#main-view:not(.hidden)", { timeout: 8000 });
+    check("lock: with the switch off a refresh does not lock", true);
+    await lk.page.locator("#profile-chip").click(); await lk.page.check("#lock-toggle");
+
+    await lk.page.locator("#signout").click().catch(async () => { await lk.page.locator("#set-signout").click(); });
+    check("sign-out: the page asks only for the password (welcome back)", await until(async () => (await lk.page.textContent("#auth-title")) === "Welcome back" && await lk.page.$eval("#email-field", e => e.classList.contains("hidden"))));
+    if (process.env.SHOT_DIR) { await sleep(500); } if (process.env.SHOT_DIR) await lk.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-welcome-back.png") });
+    check("sign-out: it shows the remembered name and email", /Alice/.test(await lk.page.textContent("#welcome-name")) && (await lk.page.textContent("#welcome-email")) === "alice@test");
+    check("sign-out: the button says Sign in and no 'not you' link is needed", (await lk.page.textContent("#auth-submit-text")) === "Sign in" && await lk.page.$eval("#auth-lock-signout", e => e.classList.contains("hidden")));
+    await lk.page.click("#auth-other-email");
+    check("sign-out: 'Use a different email' brings the email box and the sign-up link back", !(await lk.page.$eval("#email-field", e => e.classList.contains("hidden"))) && !(await lk.page.$eval("#auth-switch-row", e => e.classList.contains("hidden"))));
+    const realErrors = lk.errors.filter(e => !/password is not right/.test(e));
+    check("lock/sign-out: no JavaScript errors (a wrong password is an expected message)", realErrors.length === 0, realErrors.join(" | "));
+    await lk.ctx.close();
+  }
+
+
+  // ================================================================ phone, Persian: badges + summary (for a human to look at)
+  if (process.env.SHOT_DIR) {
+    const be8 = makeBackend(); be8.db.couple_members[1].avatar_path = null;
+    const ph = await openUser(browser, be8, USERS.alice, { port, lang: "fa", viewport: { width: 390, height: 844 } });
+    await ph.page.evaluate(() => localStorage.setItem("mylove.lang", "fa")); await ph.page.reload(); await ph.page.waitForSelector("#main-view:not(.hidden)");
+    const bobDo = (q) => be8.handle(JSON.stringify({ type: "query", q: { filters: [], ...q } }), USERS.bob);
+    await sleep(400);
+    await bobDo({ table: "messages", action: "insert", row: { couple_id: COUPLE, sender_id: USERS.bob.id, body: "صبح بخیر عشقم" } });
+    await bobDo({ table: "gifts", action: "insert", row: { couple_id: COUPLE, sender_id: USERS.bob.id, gift_type: "letter", title: "یک نامه کوچک", message: "سلام" } });
+    await sleep(3200);
+    await ph.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-mobile-fa-news.png") });
+    await ph.page.locator("#profile-chip").click(); await sleep(600);
+    await ph.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-mobile-fa-settings.png"), fullPage: true });
+    await ph.ctx.close();
   }
 
   // ================================================================ old database (migration not applied yet)
