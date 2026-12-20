@@ -15,8 +15,8 @@ const server = http.createServer((req, res) => {
 const COUPLE = "couple-1";
 const USERS = { alice: { id: "u-alice", email: "alice@test", name: "Alice" }, bob: { id: "u-bob", email: "bob@test", name: "Bob" } };
 
-function makeBackend({ upgrade = true, chat2 = true, profile = true } = {}) {
-  const db = { messages: [], message_reads: [], member_presence: [], couple_members: [
+function makeBackend({ upgrade = true, chat2 = true, profile = true, items = true } = {}) {
+  const db = { posts: [], gifts: [], special_dates: [], messages: [], message_reads: [], member_presence: [], couple_members: [
     { couple_id: COUPLE, user_id: USERS.alice.id, display_name: "Alice" }, { couple_id: COUPLE, user_id: USERS.bob.id, display_name: "Bob" }
   ], couples: [{ id: COUPLE, title: "Our little world", hero_path: null }], posts: [], special_dates: [], gifts: [], message_edits: [], message_reactions: [] };
   const clients = [];            // { page, user }
@@ -36,6 +36,9 @@ function makeBackend({ upgrade = true, chat2 = true, profile = true } = {}) {
     if (!chat2 && q.table === "message_reactions") return { error: "relation does not exist" };
     if (!profile && /avatar_path|hero_path/.test(q.cols || "")) return { error: `column ${q.table}.${/avatar_path/.test(q.cols) ? "avatar_path" : "hero_path"} does not exist` };
     if (!profile && q.action === "update" && ["couple_members", "couples"].includes(q.table)) return { error: "permission denied for table " + q.table };
+    const OWNER = { posts: "author_id", gifts: "sender_id", special_dates: "created_by" };
+    if (!items && OWNER[q.table] && /deleted_at/.test(q.cols || "")) return { error: `column ${q.table}.deleted_at does not exist` };
+    if (!items && OWNER[q.table] && q.action === "update") return { error: "permission denied for table " + q.table };
     const match = (r) => q.filters.every(([op, c, v]) => op === "eq" ? r[c] === v : op === "lt" ? r[c] < v : op === "gt" ? r[c] > v : v.includes(r[c]));
     if (q.action === "select") {
       let out = rows.filter(match);
@@ -57,13 +60,16 @@ function makeBackend({ upgrade = true, chat2 = true, profile = true } = {}) {
       return { data: q.single ? row : [row] };
     }
     if (q.action === "update") {
-      const targets = rows.filter(match).filter(r => q.table === "messages" ? r.sender_id === me.id : q.table === "couple_members" ? r.user_id === me.id : true);
+      const targets = rows.filter(match).filter(r => q.table === "messages" ? r.sender_id === me.id : q.table === "couple_members" ? r.user_id === me.id : OWNER[q.table] ? r[OWNER[q.table]] === me.id : true);
       if (!targets.length) return q.single ? { error: "JSON object requested, multiple (or no) rows returned" } : { data: [] };
       for (const r of targets) {
         if (q.table === "messages") {
           if (r.deleted_at) return { error: "A deleted message cannot be changed." };
           if (q.row.deleted_at) { r.deleted_at = tick(); }   // the real database keeps the text
           else if (q.row.body !== undefined && q.row.body !== r.body) { db.message_edits.push({ id: crypto.randomUUID(), message_id: r.id, couple_id: r.couple_id, old_body: r.body, changed_at: tick() }); r.body = q.row.body; r.edited_at = tick(); }
+        } else if (OWNER[q.table]) {
+          if (r.deleted_at) return { error: "A deleted item cannot be changed." };
+          if (q.row.deleted_at) r.deleted_at = tick(); else Object.assign(r, q.row);   // the real database keeps the old version
         } else Object.assign(r, q.row);
         await push({ kind: "pg", table: q.table, eventType: "UPDATE", new: { ...r }, couple_id: r.couple_id });
       }
@@ -528,6 +534,110 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     await ph.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-mobile-fa-news.png") });
     await ph.page.locator("#profile-chip").click(); await sleep(600);
     await ph.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-mobile-fa-settings.png"), fullPage: true });
+    await ph.ctx.close();
+  }
+
+
+  // ================================================================ edit / delete memories, gifts, dates; last seen format; swipe to reply
+  {
+    const be9 = makeBackend();
+    const mk = (t, row) => be9.handle(JSON.stringify({ type: "query", q: { table: t, action: "insert", filters: [], row } }), row.author_id === USERS.bob.id || row.sender_id === USERS.bob.id || row.created_by === USERS.bob.id ? USERS.bob : USERS.alice);
+    await mk("posts", { couple_id: COUPLE, author_id: USERS.alice.id, caption: "beach day" });
+    await mk("posts", { couple_id: COUPLE, author_id: USERS.bob.id, caption: "bob's memory" });
+    await mk("gifts", { couple_id: COUPLE, sender_id: USERS.alice.id, gift_type: "letter", title: "My letter", message: "hello" });
+    await mk("special_dates", { couple_id: COUPLE, created_by: USERS.alice.id, title: "Anniversary", event_date: "2027-02-14", note: "dinner" });
+    const a = await openUser(browser, be9, USERS.alice, { port });
+    const go = async (u, page) => { await u.page.locator(`.sidebar [data-page="${page}"]:visible, .mobile-nav [data-page="${page}"]:visible`).first().click(); await sleep(350); };
+
+    // ---- last seen: weekday + Iran time inside 2 days, date after that
+    const ir = (d, o) => new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tehran", ...o }).format(d);
+    be9.db.member_presence.push({ user_id: USERS.bob.id, couple_id: COUPLE, last_seen_at: new Date(Date.now() - 3 * 3600e3).toISOString() });
+    await a.page.reload(); await a.page.waitForSelector("#main-view:not(.hidden)"); await openChat(a);
+    const when = new Date(Date.now() - 3 * 3600e3);
+    const wantDay = ir(when, { weekday: "long" }), wantTime = ir(when, { hour: "2-digit", minute: "2-digit" });
+    check("last seen (3 h ago) shows the weekday and the Iran time, no date", await until(async () => { const t = await a.page.textContent("#partner-status-text"); return t.includes(`Last seen ${wantDay} at ${wantTime}`) && !/\d{4}/.test(t); }));
+    be9.db.member_presence.find(r => r.user_id === USERS.bob.id).last_seen_at = new Date(Date.now() - 3 * 86400e3).toISOString();
+    await a.page.reload(); await a.page.waitForSelector("#main-view:not(.hidden)"); await openChat(a);
+    const old = new Date(Date.now() - 3 * 86400e3);
+    check("last seen (3 days ago) adds the date, still in Iran time", await until(async () => { const t = await a.page.textContent("#partner-status-text"); return t.includes(String(old.getFullYear())) && t.includes(ir(old, { hour: "2-digit", minute: "2-digit" })); }));
+
+    // ---- memories
+    const b = await openUser(browser, be9, USERS.bob, { port });
+    await go(a, "memories");
+    check("A sees Edit/Delete only on their own memory", (await a.page.locator("#memories-grid .memory-card").count()) === 2 && (await a.page.locator("#memories-grid [data-item-edit]").count()) === 1 && (await a.page.locator("#memories-grid [data-item-del]").count()) === 1);
+    if (process.env.SHOT_DIR) await a.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-memories-actions.png") });
+    await a.page.locator("#memories-grid [data-item-edit]").click();
+    if (process.env.SHOT_DIR) { await sleep(500); await a.page.screenshot({ path: path.join(process.env.SHOT_DIR, "shot-edit-modal.png") }); }
+    check("Edit opens a form with the current text", (await a.page.inputValue("#item-f-caption")) === "beach day");
+    await a.page.fill("#item-f-caption", "beach day, sunset ✨"); await a.page.click("#item-save");
+    check("saving updates the card", await until(async () => (await a.page.locator("#memories-grid .memory-card", { hasText: "beach day, sunset ✨" }).count()) === 1) && await a.page.$eval("#item-modal", e => e.classList.contains("hidden")));
+    await go(b, "memories");
+    check("B has no Edit/Delete on A's memory but sees the new text", (await b.page.locator("#memories-grid [data-item-edit]").count()) === 1 && (await b.page.locator("#memories-grid .memory-card", { hasText: "beach day, sunset ✨" }).count()) === 1);
+    await a.page.locator("#memories-grid [data-item-del]").click();
+    check("Delete asks first", !(await a.page.$eval("#item-delete-modal", e => e.classList.contains("hidden"))));
+    await a.page.click("#item-del-cancel");
+    check("Cancel keeps the memory", (await a.page.locator("#memories-grid .memory-card").count()) === 2);
+    await a.page.locator("#memories-grid [data-item-del]").click(); await a.page.click("#item-del-ok");
+    check("after Delete the memory is gone for A", await until(async () => (await a.page.locator("#memories-grid .memory-card", { hasText: "beach day" }).count()) === 0));
+    check("…and for B, live", await until(async () => (await b.page.locator("#memories-grid .memory-card", { hasText: "beach day" }).count()) === 0));
+    const kept = be9.db.posts.find(p => p.caption.startsWith("beach day"));
+    check("the row is still in the database, only hidden", !!kept && !!kept.deleted_at && kept.caption === "beach day, sunset ✨");
+
+    // ---- gifts
+    await go(a, "gifts");
+    await a.page.locator("#gifts-grid [data-item-edit]").click();
+    await a.page.fill("#item-f-title", ""); await a.page.click("#item-save");
+    check("an empty gift title is refused with a message", /title/i.test(await a.page.textContent("#toast")) && !(await a.page.$eval("#item-modal", e => e.classList.contains("hidden"))));
+    await a.page.fill("#item-f-title", "My longer letter"); await a.page.fill("#item-f-message", "hello again"); await a.page.click("#item-save");
+    check("editing a gift changes title and message", await until(async () => (await a.page.locator("#gifts-grid .gift-card", { hasText: "My longer letter" }).count()) === 1 && (await a.page.locator("#gifts-grid .gift-card", { hasText: "hello again" }).count()) === 1));
+    await a.page.locator("#gifts-grid [data-item-del]").click(); await a.page.click("#item-del-ok");
+    check("deleting a gift removes it", await until(async () => (await a.page.locator("#gifts-grid .gift-card").count()) === 0));
+
+    // ---- special dates
+    await go(a, "dates");
+    await a.page.locator("#dates-grid [data-item-edit]").click();
+    check("the date form shows title, date and note", (await a.page.inputValue("#item-f-title")) === "Anniversary" && (await a.page.inputValue("#item-f-event_date")) === "2027-02-14" && (await a.page.inputValue("#item-f-note")) === "dinner");
+    await a.page.fill("#item-f-title", "Our anniversary"); await a.page.fill("#item-f-event_date", "2027-02-15"); await a.page.click("#item-save");
+    check("editing a special date updates the card", await until(async () => (await a.page.locator("#dates-grid .countdown-card", { hasText: "Our anniversary" }).count()) === 1));
+    await a.page.locator("#dates-grid [data-item-del]").click(); await a.page.click("#item-del-ok");
+    check("deleting a special date removes it", await until(async () => (await a.page.locator("#dates-grid .countdown-card").count()) === 0));
+    check("edit/delete: no JavaScript errors", a.errors.length === 0 && b.errors.length === 0, [...a.errors, ...b.errors].join(" | "));
+    await a.ctx.close(); await b.ctx.close();
+  }
+
+  // ================================================================ phone: drag a message to the right to reply
+  {
+    const be10 = makeBackend();
+    be10.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "drag me to reply", created_at: new Date().toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    be10.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.alice.id, body: "my own message", created_at: new Date(Date.now() + 1000).toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    const ph = await openUser(browser, be10, USERS.alice, { port, viewport: { width: 390, height: 844 } });
+    await openChat(ph);
+    const swipe = (text, dx, dy = 0, steps = 8) => ph.page.evaluate(async ([text, dx, dy, steps]) => {
+      const el = [...document.querySelectorAll("#messages-list .message")].find(m => m.textContent.includes(text));
+      const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2;
+      const mk = (type, x, y) => new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [new Touch({ identifier: 1, target: el, clientX: x, clientY: y })], changedTouches: [new Touch({ identifier: 1, target: el, clientX: x, clientY: y })] });
+      el.dispatchEvent(mk("touchstart", x0, y0));
+      for (let i = 1; i <= steps; i++) { el.dispatchEvent(mk("touchmove", x0 + dx * i / steps, y0 + dy * i / steps)); await new Promise(r => setTimeout(r, 16)); }
+      const moved = el.style.transform;
+      el.dispatchEvent(mk("touchend", x0 + dx, y0 + dy));
+      return moved;
+    }, [text, dx, dy, steps]);
+    const ctxText = () => ph.page.textContent("#composer-context").catch(() => "");
+    let moved = await swipe("drag me to reply", 40);
+    check("a short drag (40 px) moves the bubble but does not reply", /translateX\(/.test(moved) && !/drag me to reply/.test(await ctxText()));
+    moved = await swipe("drag me to reply", 110);
+    check("the bubble follows the finger but stops at 90 px", /translateX\(90px\)/.test(moved));
+    check("dragging a message to the right (past 60 px) starts a reply to it", await until(async () => /drag me to reply/.test(await ctxText())));
+    check("the bubble springs back", await until(async () => (await ph.page.$$eval("#messages-list .message", m => m.every(x => !x.style.transform)))));
+    await ph.page.click("#composer-cancel").catch(async () => { await ph.page.keyboard.press("Escape"); });
+    await swipe("my own message", 120);
+    check("it also works on your own messages", await until(async () => /my own message/.test(await ctxText())));
+    await ph.page.click("#composer-cancel").catch(() => {});
+    await swipe("drag me to reply", 120, 90);
+    check("a mostly-vertical drag is a normal scroll and does not reply", !/drag me to reply/.test(await ctxText()));
+    await swipe("drag me to reply", -120);
+    check("dragging to the left does nothing", !/drag me to reply/.test(await ctxText()));
+    check("swipe: no JavaScript errors", ph.errors.length === 0, ph.errors.join(" | "));
     await ph.ctx.close();
   }
 

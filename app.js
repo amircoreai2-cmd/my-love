@@ -113,6 +113,7 @@ async function doLoadAccount() {
   appState.profile.display_name = mine.display_name || appState.user.email?.split("@")[0] || t("me.default");
   appState.upgrade = await detectUpgrade();
   appState.chat2 = appState.upgrade && await detectChat2();
+  appState.items = await detectItems();
   $("attach-btn").classList.toggle("hidden", !appState.chat2);
   paintProfile(); loadHero();
   hide("auth-view"); hide("setup-view"); show("main-view"); setPage("home"); subscribeRealtime();
@@ -134,6 +135,12 @@ async function detectUpgrade() {
 async function detectChat2() {
   const { error } = await appState.supabase.from("message_reactions").select("message_id").limit(1);
   if (error) console.info("Chat media + reactions (migration 002) not detected on this database:", error.message);
+  return !error;
+}
+
+async function detectItems() {
+  const { error } = await appState.supabase.from("posts").select("deleted_at").limit(1);
+  if (error) console.info("Edit/delete of memories, gifts and dates (migration 005) not detected:", error.message);
   return !error;
 }
 
@@ -361,8 +368,8 @@ async function loadNews() {
   const sb = appState.supabase, news = { chat: { n: 0, last: null } };
   await Promise.all([
     ...Object.entries(NEWS_SRC).map(async ([section, c]) => {
-      const { data, error } = await sb.from(c.table).select(c.cols).eq(c.who, pid).gt("created_at", seenAt(section)).order("created_at", { ascending: false }).limit(10);
-      const items = error ? [] : (data || []); news[section] = { n: items.length, items };
+      const { data, error } = await sb.from(c.table).select("*").eq(c.who, pid).gt("created_at", seenAt(section)).order("created_at", { ascending: false }).limit(10);
+      const items = error ? [] : (data || []).filter(r => !r.deleted_at); news[section] = { n: items.length, items };
     }),
     (async () => {
       const { data, error } = await sb.from("messages").select("*").eq("sender_id", pid).gt("created_at", seenAt("chat")).order("created_at", { ascending: false }).limit(100);
@@ -456,6 +463,107 @@ function bindLock() {
   $("auth-lock-signout").addEventListener("click", doSignOut);
   $("news-list").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) setPage(b.dataset.go); });
   $("news-clear").addEventListener("click", () => NEWS_SECTIONS.forEach(markSeen));
+}
+
+/* ---------------------------- edit / delete memories, gifts and special dates (only your own) */
+const ITEM = {
+  memories: { table: "posts", owner: "author_id", title: "item.editMem", fields: [{ k: "caption", label: "item.f.caption", type: "textarea", max: 3000 }] },
+  gifts: { table: "gifts", owner: "sender_id", title: "item.editGift", fields: [{ k: "title", label: "item.f.title", type: "text", max: 90, req: "item.needTitle" }, { k: "message", label: "item.f.message", type: "textarea", max: 3000 }] },
+  dates: { table: "special_dates", owner: "created_by", title: "item.editDate", fields: [{ k: "title", label: "item.f.title", type: "text", max: 90, req: "item.needTitle" }, { k: "event_date", label: "item.f.date", type: "date", req: "item.needDate" }, { k: "note", label: "item.f.note", type: "text", max: 1000 }] }
+};
+const itemRows = { memories: {}, gifts: {}, dates: {} };
+const rememberItem = (kind, row) => { itemRows[kind][row.id] = row; };
+function itemActions(kind, row) {
+  if (!appState.items || row[ITEM[kind].owner] !== me()) return "";
+  return `<div class="item-actions"><button type="button" class="item-btn" data-item-edit="${kind}:${row.id}">${t("item.edit")}</button><button type="button" class="item-btn danger" data-item-del="${kind}:${row.id}">${t("item.delete")}</button></div>`;
+}
+let itemTarget = null;
+function openItemEdit(kind, id) {
+  const row = itemRows[kind]?.[id]; if (!row) return;
+  itemTarget = { kind, id };
+  $("item-modal-title").textContent = t(ITEM[kind].title);
+  $("item-fields").innerHTML = ITEM[kind].fields.map(f => {
+    const val = escapeHtml(row[f.k] ?? "");
+    const ctl = f.type === "textarea" ? `<textarea id="item-f-${f.k}" rows="4" maxlength="${f.max}" dir="auto">${val}</textarea>` : `<input id="item-f-${f.k}" type="${f.type}" ${f.max ? `maxlength="${f.max}"` : ""} value="${val}" dir="auto">`;
+    return `<label><bdi>${t(f.label)}</bdi>${ctl}</label>`;
+  }).join("");
+  show("item-modal"); setTimeout(() => $("item-fields").querySelector("input,textarea")?.focus(), 30);
+}
+const closeItemModal = () => { itemTarget = null; hide("item-modal"); hide("item-delete-modal"); };
+async function refreshItems(kind) {
+  if (kind === "memories") { await loadPosts(); await loadPosts("home-memories", 3); }
+  else if (kind === "dates") { await loadEvents(); await loadEvents("home-countdowns"); }
+  else await loadGifts();
+}
+async function saveItem(e) {
+  e.preventDefault();
+  if (!itemTarget) return;
+  const { kind, id } = itemTarget, cfg = ITEM[kind], patch = {};
+  for (const f of cfg.fields) {
+    const v = $(`item-f-${f.k}`).value.trim();
+    if (f.req && !v) { toast(t(f.req)); return; }
+    patch[f.k] = v;
+  }
+  const btn = $("item-save"); btn.disabled = true;
+  try {
+    const { error } = await appState.supabase.from(cfg.table).update(patch).eq("id", id).select().single();
+    if (error) throw error;
+    closeItemModal(); toast(t("item.saved")); await refreshItems(kind);
+  } catch (err) { toast(friendlyError(err)); } finally { btn.disabled = false; }
+}
+function askItemDelete(kind, id) { itemTarget = { kind, id }; show("item-delete-modal"); $("item-del-cancel").focus(); }
+async function doItemDelete() {
+  const tg = itemTarget; if (!tg) return;
+  const btn = $("item-del-ok"); btn.disabled = true;
+  try {
+    const { error } = await appState.supabase.from(ITEM[tg.kind].table).update({ deleted_at: new Date().toISOString() }).eq("id", tg.id).select().single();
+    if (error) throw error;
+    closeItemModal(); toast(t("item.deleted")); await refreshItems(tg.kind);
+  } catch (err) { toast(friendlyError(err)); } finally { btn.disabled = false; }
+}
+function bindItems() {
+  document.addEventListener("click", (e) => {
+    const ed = e.target.closest("[data-item-edit]"), del = e.target.closest("[data-item-del]");
+    if (ed) { const [k, id] = ed.dataset.itemEdit.split(":"); openItemEdit(k, id); }
+    else if (del) { const [k, id] = del.dataset.itemDel.split(":"); askItemDelete(k, id); }
+  });
+  $("item-form").addEventListener("submit", saveItem);
+  $("item-cancel").addEventListener("click", closeItemModal);
+  $("item-del-cancel").addEventListener("click", closeItemModal);
+  $("item-del-ok").addEventListener("click", doItemDelete);
+  for (const id of ["item-modal", "item-delete-modal"]) $(id).addEventListener("click", e => { if (e.target.id === id) closeItemModal(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && (!$("item-modal").classList.contains("hidden") || !$("item-delete-modal").classList.contains("hidden"))) closeItemModal(); });
+}
+
+/* --------------------------------- phone: drag a message to the right to reply to it */
+function bindSwipeReply() {
+  const list = $("messages-list"); let g = null;
+  const reset = () => { if (g?.el) { g.el.style.transform = ""; g.el.style.removeProperty("--swipe"); g.el.classList.remove("swiping"); } };
+  list.addEventListener("touchstart", e => {
+    const el = e.target.closest(".message[data-id]");
+    if (!el || e.touches.length !== 1 || !appState.upgrade || byId(el.dataset.id)?.deleted_at) { g = null; return; }
+    g = { el, id: el.dataset.id, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, active: false, hit: false };
+  }, { passive: true });
+  list.addEventListener("touchmove", e => {
+    if (!g) return;
+    const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
+    if (!g.active) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { g = null; return; }   // it is a normal scroll
+      if (!(dx > 12 && dx > Math.abs(dy) * 1.5)) return;
+      g.active = true; g.el.classList.add("swiping");
+    }
+    g.dx = Math.max(0, Math.min(dx, 90));
+    g.el.style.transform = `translateX(${g.dx}px)`; g.el.style.setProperty("--swipe", String(Math.min(1, g.dx / 60)));
+    if (g.dx >= 60 && !g.hit) { g.hit = true; try { navigator.vibrate?.(12); } catch { /* not supported */ } }
+  }, { passive: true });
+  const finish = (cancelled) => {
+    if (!g) return;
+    const done = g.active && g.hit && !cancelled, id = g.id;
+    reset(); g = null;
+    if (done) { const m = byId(id); if (m) startReply(m); }
+  };
+  list.addEventListener("touchend", () => finish(false));
+  list.addEventListener("touchcancel", () => finish(true));
 }
 
 /* --------------------------------------------------------------- realtime */
@@ -1002,13 +1110,16 @@ function runMenuAction(action) {
 /* ------------------------------------------------------- other pages (as before) */
 async function loadPosts(target = "memories-grid", limit = 30) {
   const el = $(target); if (!el) return;
-  const { data, error } = await appState.supabase.from("posts").select("*").eq("couple_id", appState.coupleId).order("created_at", { ascending: false }).limit(limit);
+  const { data, error } = await appState.supabase.from("posts").select("*").eq("couple_id", appState.coupleId).order("created_at", { ascending: false }).limit(limit + 30);
   if (error) { el.innerHTML = `<div class="empty-card">${escapeHtml(friendlyError(error))}</div>`; return; }
-  if (!data?.length) { el.innerHTML = `<div class="empty-card">${t(target === "home-memories" ? "home.memEmpty" : "mem.empty")}</div>`; return; }
-  const cards = await Promise.all(data.map(async p => {
+  const list = (data || []).filter(r => !r.deleted_at).slice(0, limit);
+  if (!list.length) { el.innerHTML = `<div class="empty-card">${t(target === "home-memories" ? "home.memEmpty" : "mem.empty")}</div>`; return; }
+  const acts = target === "memories-grid";
+  const cards = await Promise.all(list.map(async p => {
+    rememberItem("memories", p);
     const url = await signedUrl(p.media_path);
     const media = url ? (p.media_type?.startsWith("video/") ? `<video controls playsinline src="${url}"></video>` : `<img alt="${escapeHtml(t("mem.alt"))}" src="${url}" style="width:100%;height:100%;object-fit:cover">`) : "♡";
-    return `<article class="memory-card"><div class="memory-media">${media}</div><div class="memory-copy"><p>${escapeHtml(p.caption || t("mem.defaultCaption"))}</p><small>${dateLabel(p.created_at)}</small></div></article>`;
+    return `<article class="memory-card"><div class="memory-media">${media}</div><div class="memory-copy"><p>${escapeHtml(p.caption || t("mem.defaultCaption"))}</p><small>${dateLabel(p.created_at)}</small>${acts ? itemActions("memories", p) : ""}</div></article>`;
   }));
   el.innerHTML = cards.join("");
 }
@@ -1016,15 +1127,17 @@ async function loadEvents(target = "dates-grid") {
   const el = $(target); if (!el) return;
   const { data, error } = await appState.supabase.from("special_dates").select("*").eq("couple_id", appState.coupleId).order("event_date", { ascending: true });
   if (error) { el.innerHTML = `<div class="empty-card">${escapeHtml(friendlyError(error))}</div>`; return; }
-  if (!data?.length) { el.innerHTML = `<div class="empty-card">${t(target === "home-countdowns" ? "home.datesEmpty" : "dates.empty")}</div>`; return; }
+  const list = (data || []).filter(r => !r.deleted_at), acts = target === "dates-grid";
+  if (!list.length) { el.innerHTML = `<div class="empty-card">${t(target === "home-countdowns" ? "home.datesEmpty" : "dates.empty")}</div>`; return; }
   const now = new Date(); now.setHours(0, 0, 0, 0);
-  const cards = await Promise.all(data.map(async e => {
+  const cards = await Promise.all(list.map(async e => {
+    rememberItem("dates", e);
     const cover = await signedUrl(e.cover_path);
     const targetDate = new Date(`${e.event_date}T00:00:00`);
     let next = new Date(targetDate);
     if (next < now) { next.setFullYear(now.getFullYear()); if (next < now) next.setFullYear(now.getFullYear() + 1); }
     const days = Math.ceil((next - now) / 86400000);
-    return `<article class="countdown-card"><div class="countdown-cover" ${cover ? `style="background-image:url('${cover}')"` : ""}></div><div class="countdown-body"><h4>${escapeHtml(e.title)}</h4><div class="countdown-number">${days === 0 ? t("dates.today") : nf(days)}<small>${days === 0 ? "" : t("dates.toGo")}</small></div><div class="countdown-note">${escapeHtml(e.note || dateLabel(e.event_date))}</div></div></article>`;
+    return `<article class="countdown-card"><div class="countdown-cover" ${cover ? `style="background-image:url('${cover}')"` : ""}></div><div class="countdown-body"><h4>${escapeHtml(e.title)}</h4><div class="countdown-number">${days === 0 ? t("dates.today") : nf(days)}<small>${days === 0 ? "" : t("dates.toGo")}</small></div><div class="countdown-note">${escapeHtml(e.note || dateLabel(e.event_date))}</div>${acts ? itemActions("dates", e) : ""}</div></article>`;
   }));
   el.innerHTML = cards.join("");
 }
@@ -1032,12 +1145,14 @@ async function loadGifts() {
   const el = $("gifts-grid");
   const { data, error } = await appState.supabase.from("gifts").select("*").eq("couple_id", appState.coupleId).order("created_at", { ascending: false });
   if (error) { el.innerHTML = `<div class="empty-card">${escapeHtml(friendlyError(error))}</div>`; return; }
-  if (!data?.length) { el.innerHTML = `<div class="empty-card">${t("gifts.empty")}</div>`; return; }
+  const list = (data || []).filter(r => !r.deleted_at);
+  if (!list.length) { el.innerHTML = `<div class="empty-card">${t("gifts.empty")}</div>`; return; }
   const icons = { nickname: "♡", letter: "✉", media: "✧" };
-  const cards = await Promise.all(data.map(async g => {
+  const cards = await Promise.all(list.map(async g => {
+    rememberItem("gifts", g);
     const url = await signedUrl(g.media_path);
     const media = url ? `<p><a href="${url}" target="_blank" rel="noopener">${t("gifts.open")}</a></p>` : "";
-    return `<article class="gift-card"><div class="gift-icon">${icons[g.gift_type] || "♡"}</div><h4>${escapeHtml(g.title)}</h4><p>${escapeHtml(g.message || t("gifts.defaultMsg"))}</p>${media}<small>${g.sender_id === me() ? t("gifts.byYou") : t("gifts.forYou")} · ${dateLabel(g.created_at)}</small></article>`;
+    return `<article class="gift-card"><div class="gift-icon">${icons[g.gift_type] || "♡"}</div><h4>${escapeHtml(g.title)}</h4><p>${escapeHtml(g.message || t("gifts.defaultMsg"))}</p>${media}<small>${g.sender_id === me() ? t("gifts.byYou") : t("gifts.forYou")} · ${dateLabel(g.created_at)}</small>${itemActions("gifts", g)}</article>`;
   }));
   el.innerHTML = cards.join("");
 }
@@ -1161,7 +1276,7 @@ function bindUI() {
   $("setup-refresh").addEventListener("click", () => loadAccount(true));
   $("setup-signout").addEventListener("click", doSignOut);
   $("signout").addEventListener("click", doSignOut);
-  bindLock();
+  bindLock(); bindItems(); bindSwipeReply();
   document.querySelectorAll("[data-page]").forEach(b => b.addEventListener("click", () => setPage(b.dataset.page)));
   document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => setPage(b.dataset.go)));
   $("message-form").addEventListener("submit", submitMessage); $("post-form").addEventListener("submit", submitPost); $("event-form").addEventListener("submit", submitEvent); $("gift-form").addEventListener("submit", submitGift);

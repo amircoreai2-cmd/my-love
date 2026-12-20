@@ -321,6 +321,54 @@ select tap.expect_err('anon cannot change a profile', $$update public.couple_mem
 select tap.expect_err('anon cannot change the home picture', $$update public.couples set hero_path = 'x'$$, 'permission denied%');
 reset role;
 
+
+-- ====================== EDIT / "DELETE" memories, gifts, dates (005) ======================
+reset role;
+set role authenticated;
+select tap.login('aaaaaaaa-0000-0000-0000-00000000000a');
+select tap.expect_rows('A adds a memory', $$insert into public.posts(id,couple_id,author_id,caption,media_path,media_type) values ('55555555-0000-0000-0000-000000000001','c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','beach day','c1c1c1c1-0000-0000-0000-000000000001/memories/x.jpg','image/jpeg')$$, 1);
+select tap.expect_rows('A adds a gift', $$insert into public.gifts(id,couple_id,sender_id,receiver_id,gift_type,title,message) values ('66666666-0000-0000-0000-000000000001','c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','bbbbbbbb-0000-0000-0000-00000000000b','letter','Letter','hello')$$, 1);
+select tap.expect_rows('A adds a special date', $$insert into public.special_dates(id,couple_id,created_by,title,event_date,note) values ('77777777-0000-0000-0000-000000000001','c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','Anniversary','2027-02-14','')$$, 1);
+select tap.expect_rows('A edits the caption of their memory', $$update public.posts set caption = 'beach day, sunset' where id = '55555555-0000-0000-0000-000000000001'$$, 1);
+select tap.expect_rows('A edits title and message of their gift', $$update public.gifts set title = 'Longer letter', message = 'hello again' where id = '66666666-0000-0000-0000-000000000001'$$, 1);
+select tap.expect_rows('A edits title, date and note of their date', $$update public.special_dates set title = 'Our anniversary', event_date = '2027-02-15', note = 'dinner' where id = '77777777-0000-0000-0000-000000000001'$$, 1);
+select tap.expect_err('the photo of a memory cannot be swapped', $$update public.posts set media_path = 'c1c1c1c1-0000-0000-0000-000000000001/memories/other.jpg' where id = '55555555-0000-0000-0000-000000000001'$$, 'permission denied%');
+select tap.expect_err('the author of a memory cannot be changed', $$update public.posts set author_id = 'bbbbbbbb-0000-0000-0000-00000000000b' where id = '55555555-0000-0000-0000-000000000001'$$, 'permission denied%');
+select tap.expect_err('a gift title cannot be emptied', $$update public.gifts set title = '   ' where id = '66666666-0000-0000-0000-000000000001'$$, '%title must be%');
+select tap.expect_err('the type of a gift cannot be changed', $$update public.gifts set gift_type = 'media' where id = '66666666-0000-0000-0000-000000000001'$$, 'permission denied%');
+reset role;
+set role authenticated;
+select tap.login('bbbbbbbb-0000-0000-0000-00000000000b');
+select tap.expect_rows('B cannot edit A''s memory', $$update public.posts set caption = 'hacked' where id = '55555555-0000-0000-0000-000000000001'$$, 0);
+select tap.expect_rows('B cannot edit A''s gift', $$update public.gifts set title = 'hacked' where id = '66666666-0000-0000-0000-000000000001'$$, 0);
+select tap.expect_rows('B cannot edit A''s date', $$update public.special_dates set title = 'hacked' where id = '77777777-0000-0000-0000-000000000001'$$, 0);
+select tap.expect_rows('B cannot hide A''s memory', $$update public.posts set deleted_at = now() where id = '55555555-0000-0000-0000-000000000001'$$, 0);
+select tap.check('B still sees A''s edited memory text', (select caption = 'beach day, sunset' from public.posts where id = '55555555-0000-0000-0000-000000000001'));
+select tap.check('B can read the edit history of A''s items (same couple)', (select count(*) >= 3 from public.item_edits));
+reset role;
+set role authenticated;
+select tap.login('cccccccc-0000-0000-0000-00000000000c');
+select tap.expect_rows('outsider cannot edit a memory', $$update public.posts set caption = 'x' where id = '55555555-0000-0000-0000-000000000001'$$, 0);
+select tap.check('outsider sees no edit history', (select count(*) = 0 from public.item_edits));
+reset role;
+set role authenticated;
+select tap.login('aaaaaaaa-0000-0000-0000-00000000000a');
+select tap.expect_err('there is still no real DELETE for the client', $$delete from public.posts where id = '55555555-0000-0000-0000-000000000001'$$, 'permission denied%');
+select tap.expect_rows('A "deletes" the memory (hides it)', $$update public.posts set deleted_at = now(), caption = 'wiped!' where id = '55555555-0000-0000-0000-000000000001'$$, 1);
+select tap.expect_rows('A "deletes" the gift', $$update public.gifts set deleted_at = now() where id = '66666666-0000-0000-0000-000000000001'$$, 1);
+select tap.expect_rows('A "deletes" the date', $$update public.special_dates set deleted_at = now() where id = '77777777-0000-0000-0000-000000000001'$$, 1);
+select tap.check('the hidden memory keeps its text (never wiped)', (select caption = 'beach day, sunset' and deleted_at is not null from public.posts where id = '55555555-0000-0000-0000-000000000001'));
+select tap.check('the hidden date keeps its values', (select title = 'Our anniversary' and event_date = '2027-02-15' and deleted_at is not null from public.special_dates where id = '77777777-0000-0000-0000-000000000001'));
+select tap.expect_err('a hidden item cannot be edited any more', $$update public.posts set caption = 'back' where id = '55555555-0000-0000-0000-000000000001'$$, '%deleted item%');
+reset role;
+select tap.check('every earlier version is archived', (select count(*) >= 6 from public.item_edits));
+select tap.check('the archive keeps the original caption', exists (select 1 from public.item_edits where table_name = 'posts' and old_data->>'caption' = 'beach day'));
+select tap.expect_err('the archive cannot be deleted', $$delete from public.item_edits$$, '%keeps everything forever%');
+select tap.expect_err('even the owner cannot really delete a hidden memory', $$delete from public.posts$$, '%keeps everything forever%');
+set role anon;
+select tap.expect_err('anon cannot edit a memory', $$update public.posts set caption = 'x'$$, 'permission denied%');
+reset role;
+
 -- ============================ FOREVER (superuser) =============================
 select tap.expect_err('even the database owner cannot delete a message', $$delete from public.messages where id='00000000-0000-0000-0000-0000000000a1'$$, '%keeps everything forever%');
 select tap.expect_err('nobody can delete a whole couple (cascade is refused)', $$delete from public.couples where id='c1c1c1c1-0000-0000-0000-000000000001'$$, '%keeps everything forever%');
