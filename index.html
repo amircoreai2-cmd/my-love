@@ -38,13 +38,15 @@
           <h2 id="auth-title" data-i18n="auth.titleIn">Come on in.</h2>
           <p id="auth-subtitle" data-i18n="auth.subtitleIn">A softer place to keep your favorite person close.</p>
         </div>
+        <div id="welcome-chip" class="welcome-chip hidden"><span class="welcome-logo"><img src="./icons/logo-mark-128.png" alt="" width="64" height="64" decoding="async"></span><div><strong id="welcome-name"></strong><small id="welcome-email" dir="ltr"></small></div></div>
         <form id="auth-form" class="stack">
-          <label><bdi data-i18n="auth.email">Email address</bdi><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required dir="ltr"></label>
+          <label id="email-field"><bdi data-i18n="auth.email">Email address</bdi><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required dir="ltr"></label>
           <label><bdi data-i18n="auth.password">Password</bdi><input id="auth-password" type="password" autocomplete="current-password" minlength="8" data-i18n-placeholder="auth.passwordPh" placeholder="At least 8 characters" required dir="ltr"></label>
           <label id="name-field" class="hidden"><bdi data-i18n="auth.name">Your name</bdi><input id="auth-name" type="text" autocomplete="name" data-i18n-placeholder="auth.namePh" placeholder="How should we call you?"></label>
           <button id="auth-submit" class="btn btn-primary" type="submit"><bdi id="auth-submit-text" data-i18n="auth.signIn">Sign in</bdi> <span>↗</span></button>
         </form>
-        <p class="auth-switch"><span id="auth-switch-label" data-i18n="auth.newTo">New to My Love?</span> <button id="auth-switch" class="text-button" type="button" data-i18n="auth.createLink">Create an account</button></p>
+        <p id="auth-other" class="auth-other hidden"><button id="auth-other-email" class="text-button" type="button" data-i18n="auth.otherEmail">Use a different email</button><button id="auth-lock-signout" class="text-button hidden" type="button" data-i18n="auth.lockedOut">Not you? Sign out</button></p>
+        <p id="auth-switch-row" class="auth-switch"><span id="auth-switch-label" data-i18n="auth.newTo">New to My Love?</span> <button id="auth-switch" class="text-button" type="button" data-i18n="auth.createLink">Create an account</button></p>
         <p class="fine-print" data-i18n="auth.fine">A private space for two invited people. Please use an email you can access.</p>
         <div id="auth-message" class="notice hidden" role="status"></div>
       </div>
@@ -74,7 +76,7 @@
           <button class="nav-item" data-page="gifts"><span>✧</span> <bdi data-i18n="nav.gifts">Little gifts</bdi></button>
         </nav>
         <div class="sidebar-bottom">
-          <div class="mini-profile"><div class="avatar" id="side-avatar">Y</div><div><strong id="side-name">Your space</strong><small data-i18n="side.tagline">together, always</small></div></div>
+          <div class="mini-profile" id="mini-profile" role="button" tabindex="0" data-i18n-title="set.open" title="Settings"><div class="avatar" id="side-avatar">Y</div><div><strong id="side-name">Your space</strong><small data-i18n="side.tagline">together, always</small></div></div>
           <button id="signout" class="signout" data-i18n="side.signOut">Sign out ↗</button>
         </div>
       </aside>
@@ -87,6 +89,10 @@
         </header>
 
         <section id="page-home" class="page active">
+          <div id="news-card" class="news-card hidden" role="region" aria-live="polite" data-i18n-aria="news.title" aria-label="While you were away">
+            <div class="news-head"><div><span class="eyebrow" data-i18n="news.sub">WHAT IS NEW SINCE YOUR LAST VISIT</span><h3 data-i18n="news.title">While you were away</h3></div><button id="news-clear" class="quiet-button" type="button" data-i18n="news.clear">Mark all as seen</button></div>
+            <div id="news-list" class="news-list"></div>
+          </div>
           <div class="hero-card">
             <div class="hero-content">
               <span class="eyebrow light" data-i18n="hero.eyebrow">A SPACE THAT BELONGS TO BOTH OF YOU</span>
@@ -107,7 +113,7 @@
             <div class="chat-intro"><span class="eyebrow" data-i18n="chat.eyebrow">JUST BETWEEN US</span><h3 data-i18n="chat.heading">Say it here.</h3><p data-i18n="chat.intro">Little updates, long thoughts, or just a hello.</p></div>
             <div class="chat-card">
               <div class="chat-header">
-                <div class="avatar">♥</div>
+                <div class="avatar" id="chat-avatar">♥</div>
                 <div class="chat-head-text"><strong data-i18n="chat.title">Our private conversation</strong><small id="partner-status" class="partner-status" aria-live="polite"><i id="status-dot" class="status-dot hidden"></i><bdi id="partner-status-text">Only the two of you belong here</bdi></small></div>
                 <span class="online-pill" data-i18n="chat.private">PRIVATE</span>
               </div>
@@ -128,6 +134,67 @@
                 <button class="send-button" type="submit" data-i18n-aria="chat.send" aria-label="Send message">↗</button>
               </form>
               <div class="composer-foot" data-i18n="chat.foot">A little kindness looks good on you.</div>
+            </div>
+          </div>
+        </section>
+
+        <section id="page-settings" class="page">
+          <div class="page-lead"><div><span class="eyebrow" data-i18n="set.eyebrow">YOUR CORNER</span><h3 data-i18n="set.title">Settings</h3><p data-i18n="set.sub">Your photo, your name, your sign-in details and the picture on our home page.</p></div></div>
+          <div class="settings-grid">
+            <form id="profile-form" class="set-card" novalidate>
+              <h4 data-i18n="set.profile">Profile</h4>
+              <div class="set-avatar-row">
+                <button type="button" class="avatar big" id="set-avatar" data-i18n-aria="set.avatarPick" aria-label="Choose photo">Y</button>
+                <div class="set-avatar-actions">
+                  <button type="button" class="btn btn-soft" id="avatar-pick" data-i18n="set.avatarPick">Choose photo</button>
+                  <button type="button" class="text-button" id="avatar-remove" data-i18n="set.avatarRemove">Remove photo</button>
+                </div>
+              </div>
+              <input id="avatar-file" type="file" class="sr-only" tabindex="-1" accept="image/jpeg,image/png,image/webp,image/gif,image/avif">
+              <p class="set-hint" data-i18n="set.avatarHint">Any photo works: we crop it to a circle and shrink it. Without a photo, your first letter is shown.</p>
+              <label><bdi data-i18n="set.name">Your name</bdi><input id="set-name" maxlength="40" autocomplete="nickname" dir="auto"></label>
+              <button class="btn btn-primary" type="submit"><bdi data-i18n="set.saveName">Save name</bdi></button>
+              <div class="set-msg" id="profile-msg" role="status" aria-live="polite"></div>
+            </form>
+
+            <div class="set-card">
+              <h4 data-i18n="set.home">Home picture</h4>
+              <div id="hero-preview" class="hero-preview" role="img" data-i18n-aria="set.home" aria-label="Home picture"></div>
+              <p class="set-hint" data-i18n="set.homeHint">This is the big picture on the Home page. Best size: 1600 × 900 px (landscape, 16:9). Any photo works, we resize it. Keep the main subject in the middle, phones show the centre. The texts stay on top of it.</p>
+              <input id="hero-file" type="file" class="sr-only" tabindex="-1" accept="image/jpeg,image/png,image/webp,image/gif,image/avif">
+              <div class="set-actions">
+                <button type="button" class="btn btn-primary" id="hero-pick"><bdi data-i18n="set.homePick">Choose picture</bdi></button>
+                <button type="button" class="text-button" id="hero-reset" data-i18n="set.homeReset">Use the original picture</button>
+              </div>
+              <div class="set-msg" id="hero-msg" role="status" aria-live="polite"></div>
+            </div>
+
+            <form id="email-form" class="set-card" novalidate>
+              <h4 data-i18n="set.emailTitle">Email</h4>
+              <p class="set-hint"><bdi data-i18n="set.emailNow">Current email:</bdi> <b id="set-email" dir="ltr"></b></p>
+              <label><bdi data-i18n="set.newEmail">New email address</bdi><input id="new-email" type="email" autocomplete="email" dir="ltr"></label>
+              <label><bdi data-i18n="set.curPass">Current password</bdi><input id="email-pass" type="password" autocomplete="current-password" dir="ltr"></label>
+              <button class="btn btn-primary" type="submit"><bdi data-i18n="set.changeEmail">Change email</bdi></button>
+              <div class="set-msg" id="email-msg" role="status" aria-live="polite"></div>
+            </form>
+
+            <form id="password-form" class="set-card" novalidate>
+              <h4 data-i18n="set.passTitle">Password</h4>
+              <label><bdi data-i18n="set.curPass">Current password</bdi><input id="pass-cur" type="password" autocomplete="current-password" dir="ltr"></label>
+              <label><bdi data-i18n="set.newPass">New password</bdi><input id="pass-new" type="password" autocomplete="new-password" minlength="8" dir="ltr"></label>
+              <label><bdi data-i18n="set.newPass2">Repeat the new password</bdi><input id="pass-new2" type="password" autocomplete="new-password" minlength="8" dir="ltr"></label>
+              <button class="btn btn-primary" type="submit"><bdi data-i18n="set.changePass">Change password</bdi></button>
+              <div class="set-msg" id="pass-msg" role="status" aria-live="polite"></div>
+            </form>
+
+            <div class="set-card">
+              <h4 data-i18n="lock.title">App lock</h4>
+              <label class="check-row"><input id="lock-toggle" type="checkbox"><span data-i18n="lock.toggle">Lock the app when I leave it</span></label>
+              <p class="set-hint" data-i18n="lock.hint">After you switch away for 30 seconds, close the page or refresh it, your password is asked again before anything is shown.</p>
+              <div class="set-actions">
+                <button type="button" class="btn btn-primary" id="lock-now"><bdi data-i18n="lock.now">Lock now</bdi></button>
+                <button type="button" class="text-button" id="set-signout" data-i18n="set.signOut">Sign out</button>
+              </div>
             </div>
           </div>
         </section>
