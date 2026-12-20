@@ -257,6 +257,20 @@
       <div class="modal-actions"><button id="confirm-cancel" class="btn btn-ghost" type="button" data-i18n="chat.cancel">Cancel</button><button id="confirm-ok" class="btn btn-danger" type="button" data-i18n="chat.delete">Delete</button></div>
     </div>
   </div>
+  <div id="item-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="item-modal-title">
+    <form id="item-form" class="modal-card item-card" novalidate>
+      <h4 id="item-modal-title"></h4>
+      <div id="item-fields" class="stack"></div>
+      <div class="modal-actions"><button id="item-cancel" class="btn btn-ghost" type="button" data-i18n="chat.cancel">Cancel</button><button id="item-save" class="btn btn-primary" type="submit" data-i18n="item.save">Save changes</button></div>
+    </form>
+  </div>
+  <div id="item-delete-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="item-del-title">
+    <div class="modal-card">
+      <h4 id="item-del-title" data-i18n="item.delTitle">Delete this?</h4>
+      <p data-i18n="item.delText">It disappears from the app for both of you. A private copy stays safely in the database.</p>
+      <div class="modal-actions"><button id="item-del-cancel" class="btn btn-ghost" type="button" data-i18n="chat.cancel">Cancel</button><button id="item-del-ok" class="btn btn-danger" type="button" data-i18n="item.delete">Delete</button></div>
+    </div>
+  </div>
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true"><button id="lightbox-close" class="lightbox-close" type="button" data-i18n-aria="chat.close" aria-label="Close">✕</button><img id="lightbox-img" alt=""></div>
   <div id="toast" class="toast" role="status"></div>
   <script type="module" src="./app.js"></script>

@@ -52,6 +52,9 @@ begin
 end $$;
 drop trigger if exists messages_log_edit on public.messages;
 drop function if exists public.messages_log_edit();
+do $$ begin
+  if to_regclass('public.item_edits') is not null then execute 'drop trigger if exists keep_forever on public.item_edits'; end if;
+end $$;
 drop function if exists public.forbid_delete();
 
 -- Partner visibility

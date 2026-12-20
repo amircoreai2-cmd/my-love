@@ -84,8 +84,13 @@ const STRINGS = {
     "auth.welcomeBack": "Welcome back", "auth.welcomeSub": "Enter your password to continue.", "auth.lockedTitle": "Locked", "auth.lockedSub": "You left the app, so it locked itself. Enter your password to open it.",
     "auth.unlock": "Unlock", "auth.otherEmail": "Use a different email", "auth.lockedOut": "Not you? Sign out", "auth.wrongPass": "That password is not right.", "auth.helloName": "Hello, {name}",
     "lock.title": "App lock", "lock.toggle": "Lock the app when I leave it", "lock.hint": "After you switch away for 30 seconds, close the page or refresh it, your password is asked again before anything is shown.", "lock.now": "Lock now", "set.signOut": "Sign out",
+    "item.edit": "Edit", "item.delete": "Delete", "item.save": "Save changes", "item.saved": "Saved", "item.deleted": "Deleted",
+    "item.editMem": "Edit memory", "item.editGift": "Edit gift", "item.editDate": "Edit special date",
+    "item.f.caption": "Caption", "item.f.title": "Title", "item.f.message": "Message", "item.f.date": "Date", "item.f.note": "Note",
+    "item.delTitle": "Delete this?", "item.delText": "It disappears from the app for both of you. A private copy stays safely in the database.",
+    "item.needTitle": "Please write a title.", "item.needDate": "Please choose a date.", "item.needUpdate": "Editing needs the database update (migration 005) first.",
     "status.online": "Online", "status.offline": "Offline", "status.lastSeen": "Last seen {when}",
-    "time.justNow": "just now", "time.todayAt": "today at {time}", "time.yesterdayAt": "yesterday at {time}", "time.dateAt": "{date} at {time}",
+    "time.justNow": "just now", "time.todayAt": "today at {time}", "time.yesterdayAt": "yesterday at {time}", "time.dateAt": "{date} at {time}", "time.dayAt": "{day} at {time}",
     "mem.eyebrow": "COLLECT THE MOMENTS", "mem.title": "Our memory book",
     "mem.sub": "One photo, one thought, one moment at a time.",
     "mem.placeholder": "What should we remember about today?", "mem.add": "＋ Add a photo or video", "mem.save": "Save memory ↗",
@@ -202,8 +207,13 @@ const STRINGS = {
     "auth.welcomeBack": "خوش برگشتی", "auth.welcomeSub": "برای ادامه رمز عبورت را بزن.", "auth.lockedTitle": "قفل شد", "auth.lockedSub": "از برنامه بیرون رفتی و خودش قفل شد. برای باز کردن رمز عبورت را بزن.",
     "auth.unlock": "باز کردن قفل", "auth.otherEmail": "ورود با ایمیل دیگر", "auth.lockedOut": "تو نیستی؟ خروج", "auth.wrongPass": "رمز عبور درست نیست.", "auth.helloName": "سلام {name}",
     "lock.title": "قفل برنامه", "lock.toggle": "وقتی از برنامه بیرون می‌روم قفل شود", "lock.hint": "اگر ۳۰ ثانیه از برنامه بیرون بروی، صفحه را ببندی یا تازه کنی، قبل از نمایش هر چیزی دوباره رمز عبور پرسیده می‌شود.", "lock.now": "همین الان قفل کن", "set.signOut": "خروج از حساب",
+    "item.edit": "ویرایش", "item.delete": "حذف", "item.save": "ذخیره تغییرات", "item.saved": "ذخیره شد", "item.deleted": "حذف شد",
+    "item.editMem": "ویرایش خاطره", "item.editGift": "ویرایش هدیه", "item.editDate": "ویرایش روز مهم",
+    "item.f.caption": "متن", "item.f.title": "عنوان", "item.f.message": "پیام", "item.f.date": "تاریخ", "item.f.note": "یادداشت",
+    "item.delTitle": "این حذف شود؟", "item.delText": "برای هر دوی شما از برنامه ناپدید می‌شود. یک نسخه خصوصی امن در پایگاه داده می‌ماند.",
+    "item.needTitle": "لطفاً یک عنوان بنویس.", "item.needDate": "لطفاً یک تاریخ انتخاب کن.", "item.needUpdate": "برای ویرایش اول باید پایگاه داده به‌روز شود (migration شماره ۵).",
     "status.online": "آنلاین", "status.offline": "آفلاین", "status.lastSeen": "آخرین بازدید {when}",
-    "time.justNow": "هم‌اکنون", "time.todayAt": "امروز ساعت {time}", "time.yesterdayAt": "دیروز ساعت {time}", "time.dateAt": "{date} ساعت {time}",
+    "time.justNow": "هم‌اکنون", "time.todayAt": "امروز ساعت {time}", "time.yesterdayAt": "دیروز ساعت {time}", "time.dateAt": "{date} ساعت {time}", "time.dayAt": "{day} ساعت {time}",
     "mem.eyebrow": "لحظه‌ها را جمع کنید", "mem.title": "دفتر خاطرات ما",
     "mem.sub": "یک عکس، یک فکر، هر بار یک لحظه.",
     "mem.placeholder": "از امروز چه چیزی را به یاد بسپاریم؟", "mem.add": "＋ افزودن عکس یا ویدئو", "mem.save": "ذخیره خاطره ↗",
@@ -274,10 +284,16 @@ export const weekdayLabel = (d) => d.toLocaleDateString(locale(), { weekday: "sh
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 // "Sat, Dec 19, 2026 at 09:48 PM"  (Persian: Jalali date + Persian digits)
-const fullDate = (v) => new Date(v).toLocaleDateString(locale(), { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+// Last seen is always shown in Iran time. Within two days: only the weekday and the hour ("Saturday at 09:48 PM").
+// Two days or more: the date as well.
+const IRAN = "Asia/Tehran";
 export function lastSeenLabel(value) {
   const d = new Date(value);
-  return t("time.dateAt", { date: fullDate(d), time: timeLabel(d) });
+  const time = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: IRAN });
+  const day = d.toLocaleDateString(locale(), { weekday: "long", timeZone: IRAN });
+  if (Date.now() - d.getTime() < 2 * 86400000) return t("time.dayAt", { day, time });
+  const date = d.toLocaleDateString(locale(), { weekday: "short", year: "numeric", month: "short", day: "numeric", timeZone: IRAN });
+  return t("time.dateAt", { date, time });
 }
 
 // Fills every element that declares its text with data-i18n* attributes.

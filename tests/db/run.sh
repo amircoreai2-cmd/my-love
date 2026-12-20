@@ -47,8 +47,11 @@ $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && echo "ok"
 step "4c. Apply migration 004 (profile photo, names, home picture)"
 $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && echo "ok"
 
+step "4d. Apply migration 005 (edit / hide memories, gifts, dates)"
+$PSQL -f "$WORK/migrations/005_edit_delete_items.sql" >/dev/null && echo "ok"
+
 step "5. Apply ALL migrations AGAIN (must be idempotent)"
-$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && echo "ok"
+$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && $PSQL -f "$WORK/migrations/005_edit_delete_items.sql" >/dev/null && echo "ok"
 
 step "6. Old data survived the upgrade unchanged?"
 AFTER="$($PSQL -At -c "select md5(string_agg(id::text||couple_id::text||sender_id::text||body||created_at::text, '|' order by id)) from public.messages where id in ('00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000b1')")"
@@ -60,6 +63,10 @@ $PSQL -f "$WORK/tests/db/02_rls_tests.sql" | tee "$WORK/result.txt"
 grep -q 'ALL DB TESTS PASSED' "$WORK/result.txt"
 
 step "8. ROLLBACK works and keeps every message"
+$PSQL -f "$WORK/migrations/005_edit_delete_items_rollback.sql" >/dev/null
+P5="$($PSQL -At -c "select count(*) from pg_policies where policyname in ('authors change own posts','senders change own gifts','creators change own dates')")"
+echo "item policies left after rollback 005: $P5"; [ "$P5" = "0" ]
+HIST="$($PSQL -At -c "select count(*) from public.item_edits")"; echo "edit history kept after rollback 005: $HIST"; [ "$HIST" -ge 6 ]
 $PSQL -f "$WORK/migrations/004_profile_and_home_picture_rollback.sql" >/dev/null
 P4="$($PSQL -At -c "select count(*) from pg_policies where policyname in ('members update own profile','members update home picture')")"
 echo "profile policies left after rollback 004: $P4"; [ "$P4" = "0" ]
@@ -78,6 +85,6 @@ echo "messages kept: $KEPT   new columns left: $COLS   new tables left: $TABS"
 [ "$COLS" = "0" ] && [ "$TABS" = "0" ] && [ "$KEPT" -ge 2 ] && echo "PASS  rollback restored the original shape" || { echo "FAIL rollback"; exit 1; }
 
 step "9. Re-apply both migrations after rollback"
-$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && echo "PASS  migrations re-apply cleanly after rollback"
+$PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && $PSQL -f "$WORK/migrations/005_edit_delete_items.sql" >/dev/null && echo "PASS  migrations re-apply cleanly after rollback"
 
 echo; echo "ALL DATABASE CHECKS PASSED"
