@@ -1255,14 +1255,14 @@ async function exportMedia() {
     const jobs = [], seen = new Set();
     const add = (folder, row, who, path, type) => {
       if (!path || seen.has(path)) return; seen.add(path);
-      jobs.push({ path, row, name: `${folder}/${stamp(row.created_at)}${who ? "_" + who.replace(/[\\/:*?"<>|\s]+/g, "-") : ""}.${extensionFor(type, path)}`, date: new Date(row.created_at) });
+      jobs.push({ path, row, type, name: `${folder}/${stamp(row.created_at)}${who ? "_" + who.replace(/[\\/:*?"<>|\s]+/g, "-") : ""}.${extensionFor(type, path)}`, date: new Date(row.created_at) });
     };
     messages.forEach(m => add("chat", m, bkNameOf(m.sender_id), m.media_path, m.media_type));
     posts.forEach(p => add("memories", p, bkNameOf(p.author_id), p.media_path, p.media_type));
     gifts.forEach(g => add("gifts", g, bkNameOf(g.sender_id), g.media_path, g.media_path));
     dates.forEach(d => add("special-dates", d, "", d.cover_path, d.cover_path));
     if (!jobs.length) { bkBusy(false, t("bk.none"), "ok"); return; }
-    const zip = new ZipWriter(), problems = [], fileOf = new Map();
+    const zip = new ZipWriter(), problems = [], fileOf = new Map(), manifest = [];
     let n = 0;
     for (const job of jobs) {
       bkBusy(true, t("bk.progress", { n: nf(++n), total: nf(jobs.length) }) + (n === 1 ? " " + t("bk.big") : ""));
@@ -1272,13 +1272,14 @@ async function exportMedia() {
         const buf = new Uint8Array(await res.arrayBuffer());
         const expected = Number(res.headers.get("content-length"));
         if (expected && buf.length !== expected) throw new Error("incomplete download");
-        fileOf.set(job.path, zip.addFile(job.name, buf, job.date));
+        fileOf.set(job.path, zip.addFile(job.name, buf, job.date)); manifest.push({ path: job.path, file: fileOf.get(job.path), type: job.type || null });
       } catch (e) { problems.push(`${job.path}\t${e.message}`); }
     }
     const chatOpts = { messages, nameOf: bkNameOf, lang: getLang(), labels: bkLabels(), mediaFile: m => fileOf.get(m.media_path) || null };
     const enc = new TextEncoder();
     zip.addFile("messages.html", enc.encode(readableChat(chatOpts, "html")));
     zip.addFile("messages.txt", enc.encode(readableChat(chatOpts, "txt")));
+    zip.addFile("manifest.json", enc.encode(JSON.stringify({ app: "My Love", bucket: BUCKET, files: manifest }, null, 1)));   // lets tools/restore-media.mjs put every file back where the app expects it
     if (problems.length) zip.addFile("ERRORS.txt", enc.encode(problems.join("\r\n") + "\r\n"));
     bkBusy(true, t("bk.zipping"));
     saveBlob(zip.finish(), `my-love-media-${today()}.zip`);

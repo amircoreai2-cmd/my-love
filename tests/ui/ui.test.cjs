@@ -670,7 +670,8 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     let t = ""; try { t = require("child_process").execFileSync("unzip", ["-t", zip.file], { encoding: "utf8" }); } catch (e) { t = String(e.stdout || e); }
     check("the ZIP is valid (no damaged files)", /No errors detected/.test(t), t.slice(-200));
     const listing = require("child_process").execFileSync("unzip", ["-Z1", zip.file], { encoding: "utf8" }).split("\n").filter(Boolean);
-    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt"), listing.join(","));
+    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt") && listing.includes("manifest.json"), listing.join(","));
+    { const mf = JSON.parse(require("child_process").execFileSync("unzip", ["-p", zip.file, "manifest.json"], { encoding: "utf8" })); check("manifest.json maps every file to its original storage path (for restore)", mf.files.length === 2 && mf.files.every(f => f.path.startsWith(COUPLE + "/chat/") && listing.includes(f.file))); }
     check("file names are sorted by date and carry the sender", listing.some(n => /^chat\/\d{4}-\d\d-\d\d_\d\d-\d\d_Bob\.(png|mp4)$/.test(n)), listing.join(","));
     check("backup finished with a clear message and buttons are enabled again", await until(async () => /Done: 2 file/.test(await o.page.textContent("#bk-status")) && !(await o.page.$eval("#bk-media", e => e.disabled))), await o.page.textContent("#bk-status"));
     check("backup: no JavaScript errors", o.errors.length === 0, o.errors.join(" | "));
