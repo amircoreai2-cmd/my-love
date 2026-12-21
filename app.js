@@ -112,9 +112,9 @@ async function doLoadAccount() {
   appState.coupleId = mine.couple_id; appState.profile = mine;
   appState.partner = (rows || []).find(m => m.user_id !== appState.user.id) || null;
   appState.profile.display_name = mine.display_name || appState.user.email?.split("@")[0] || t("me.default");
-  appState.upgrade = await detectUpgrade();
-  appState.chat2 = appState.upgrade && await detectChat2();
-  appState.items = await detectItems();
+  // the three feature checks are independent: ask them together (one round trip instead of three)
+  const [upgrade, chat2, items] = await Promise.all([detectUpgrade(), detectChat2(), detectItems()]);
+  appState.upgrade = upgrade; appState.chat2 = upgrade && chat2; appState.items = items;
   $("attach-btn").classList.toggle("hidden", !appState.chat2);
   paintProfile(); loadHero();
   hide("auth-view"); hide("setup-view"); show("main-view"); setPage("home"); subscribeRealtime();
@@ -681,6 +681,17 @@ async function signedUrl(path) {
   appState.signedUrls.set(path, { url: data.signedUrl, exp: Date.now() + 50 * 60 * 1000 });   // links last 1 h; renew after 50 min
   return data.signedUrl;
 }
+// Many links in ONE request (a chat with 30 photos used to make 30 requests).
+async function signedUrlsFor(paths) {
+  const need = [...new Set(paths.filter(p => p && !cachedUrl(p)))];
+  if (need.length > 1) {
+    try {
+      const { data, error } = await appState.supabase.storage.from(BUCKET).createSignedUrls(need, 3600);
+      if (!error && Array.isArray(data)) for (const r of data) if (r.signedUrl && r.path) appState.signedUrls.set(r.path, { url: r.signedUrl, exp: Date.now() + 50 * 60 * 1000 });
+    } catch (e) { console.warn(e); }                      // anything missing is fetched one by one below
+  }
+  return Promise.all(paths.map(p => signedUrl(p)));
+}
 async function uploadFile(file, folder) {
   if (!file) return null;
   validateMedia(file);
@@ -863,7 +874,8 @@ function renderMessages({ stickBottom = false } = {}) {
 function cachedUrl(path) { const e = appState.signedUrls.get(path); return e && e.exp > Date.now() ? e.url : null; }
 async function hydrateMedia() {
   const nodes = [...$("messages-list").querySelectorAll("[data-media-path]:not([src])")];
-  await Promise.all(nodes.map(async el => { const url = await signedUrl(el.dataset.mediaPath); if (url && el.isConnected) el.src = url; }));
+  const urls = await signedUrlsFor(nodes.map(el => el.dataset.mediaPath));
+  nodes.forEach((el, i) => { if (urls[i] && el.isConnected && !el.src) el.src = urls[i]; });
 }
 
 function updateJump() {
@@ -1116,6 +1128,7 @@ async function loadPosts(target = "memories-grid", limit = 30) {
   const list = (data || []).filter(r => !r.deleted_at).slice(0, limit);
   if (!list.length) { el.innerHTML = `<div class="empty-card">${t(target === "home-memories" ? "home.memEmpty" : "mem.empty")}</div>`; return; }
   const acts = target === "memories-grid";
+  await signedUrlsFor(list.map(p => p.media_path));   // one request for all links
   const cards = await Promise.all(list.map(async p => {
     rememberItem("memories", p);
     const url = await signedUrl(p.media_path);
@@ -1149,6 +1162,7 @@ async function loadGifts() {
   const list = (data || []).filter(r => !r.deleted_at);
   if (!list.length) { el.innerHTML = `<div class="empty-card">${t("gifts.empty")}</div>`; return; }
   const icons = { nickname: "♡", letter: "✉", media: "✧" };
+  await signedUrlsFor(list.map(g => g.media_path));
   const cards = await Promise.all(list.map(async g => {
     rememberItem("gifts", g);
     const url = await signedUrl(g.media_path);
