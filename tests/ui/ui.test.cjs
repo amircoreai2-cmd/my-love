@@ -641,6 +641,40 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     await ph.ctx.close();
   }
 
+  // ================================================================ backup: ZIP of photos/videos and readable messages
+  {
+    const be6 = makeBackend();
+    const now = Date.now();
+    be6.db.messages.push(
+      { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.alice.id, body: "good morning my love", created_at: new Date(now - 5000).toISOString() },
+      { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "look at this", media_path: `${COUPLE}/chat/one.png`, media_type: "image/png", created_at: new Date(now - 4000).toISOString() },
+      { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "", media_path: `${COUPLE}/chat/two.mp4`, media_type: "video/mp4", created_at: new Date(now - 3000).toISOString() });
+    const o = await openUser(browser, be6, USERS.alice, { port });
+    await o.page.locator('.sidebar [data-page="settings"], #profile-chip').first().click();
+    await o.page.waitForSelector("#page-settings.active");
+    check("settings has the backup card with 3 clear buttons", (await o.page.locator("#backup-card button").count()) === 4 && await o.page.isVisible("#bk-media") && await o.page.isVisible("#bk-msg-html") && await o.page.isVisible("#bk-msg-txt"));
+    const dir = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "bk-"));
+    const grab = async (sel) => { const [d] = await Promise.all([o.page.waitForEvent("download", { timeout: 8000 }), o.page.click(sel)]); const f = require("path").join(dir, d.suggestedFilename()); await d.saveAs(f); return { name: d.suggestedFilename(), file: f }; };
+    const txt = await grab("#bk-msg-txt");
+    const body = require("fs").readFileSync(txt.file, "utf8");
+    check("messages come as a .txt file", /^my-love-messages-\d{4}-\d\d-\d\d\.txt$/.test(txt.name));
+    check("the text file is readable: names, text, no code", body.includes("Alice:") && body.includes("good morning my love") && body.includes("Bob:") && !body.includes('"sender_id"') && !body.includes("{"));
+    const html = await grab("#bk-msg-html");
+    const page = require("fs").readFileSync(html.file, "utf8");
+    check("messages also come as a readable web page", /\.html$/.test(html.name) && page.includes("<!doctype html>") && page.includes("good morning my love"));
+    const zip = await grab("#bk-media");
+    check("photos and videos come as one .zip", /^my-love-media-\d{4}-\d\d-\d\d\.zip$/.test(zip.name));
+    let t = ""; try { t = require("child_process").execFileSync("unzip", ["-t", zip.file], { encoding: "utf8" }); } catch (e) { t = String(e.stdout || e); }
+    check("the ZIP is valid (no damaged files)", /No errors detected/.test(t), t.slice(-200));
+    const listing = require("child_process").execFileSync("unzip", ["-Z1", zip.file], { encoding: "utf8" }).split("\n").filter(Boolean);
+    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt"), listing.join(","));
+    check("file names are sorted by date and carry the sender", listing.some(n => /^chat\/\d{4}-\d\d-\d\d_\d\d-\d\d_Bob\.(png|mp4)$/.test(n)), listing.join(","));
+    check("backup finished with a clear message and buttons are enabled again", await until(async () => /Done: 2 file/.test(await o.page.textContent("#bk-status")) && !(await o.page.$eval("#bk-media", e => e.disabled))), await o.page.textContent("#bk-status"));
+    check("backup: no JavaScript errors", o.errors.length === 0, o.errors.join(" | "));
+    await o.page.screenshot({ path: process.env.SHOT_DIR ? require("path").join(process.env.SHOT_DIR, "backup-card.png") : "/tmp/backup-card.png" }).catch(() => {});
+    await o.ctx.close();
+  }
+
   // ================================================================ old database (migration not applied yet)
   {
     const be3 = makeBackend({ upgrade: false });
