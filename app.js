@@ -1,4 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0/+esm";
+import { ZipWriter, extensionFor, stamp, readableChat } from "./export.js";
 import { t, getLang, setLang, applyStatic, nf, dateLabel, timeLabel, weekdayLabel, lastSeenLabel } from "./i18n.js";
 
 /*
@@ -1207,6 +1208,69 @@ async function fetchAll(table, orderCol) {
   }
   return out;
 }
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const today = () => new Date().toISOString().slice(0, 10);
+const bkNameOf = (uid) => (memberOf(uid)?.display_name) || "?";
+const bkLabels = () => ({ title: t("bk.chatTitle"), count: t("bk.count"), photo: t("bk.photo"), video: t("bk.video"), deleted: t("bk.deleted"), edited: t("bk.edited"), replyTo: t("bk.replyTo") });
+function bkBusy(on, text = "", cls = "") {
+  for (const id of ["bk-media", "bk-msg-html", "bk-msg-txt", "bk-json"]) $(id).disabled = on;
+  const el = $("bk-status"); el.textContent = text; el.className = "set-msg" + (cls ? " " + cls : "");
+}
+
+// Messages as something a person can read: a web page (opens in any browser) or a plain text file.
+async function exportMessages(kind) {
+  bkBusy(true, t("export.working"));
+  try {
+    const rows = await fetchAll("messages", "created_at");
+    const text = readableChat({ messages: rows, nameOf: bkNameOf, lang: getLang(), labels: bkLabels() }, kind);
+    saveBlob(new Blob([text], { type: kind === "txt" ? "text/plain;charset=utf-8" : "text/html;charset=utf-8" }), `my-love-messages-${today()}.${kind === "txt" ? "txt" : "html"}`);
+    bkBusy(false, t("bk.doneMsg", { n: nf(rows.length) }), "ok");
+  } catch (e) { bkBusy(false, friendlyError(e), "bad"); }
+}
+
+// Every photo and video, byte for byte, in one ZIP (store only: nothing is re-encoded, so nothing can be damaged).
+// The ZIP also holds messages.html / messages.txt whose photos and videos open straight from the folders.
+async function exportMedia() {
+  bkBusy(true, t("export.working"));
+  try {
+    const [messages, posts, gifts, dates] = await Promise.all(["messages", "posts", "gifts", "special_dates"].map(n => fetchAll(n, "created_at")));
+    const jobs = [], seen = new Set();
+    const add = (folder, row, who, path, type) => {
+      if (!path || seen.has(path)) return; seen.add(path);
+      jobs.push({ path, row, name: `${folder}/${stamp(row.created_at)}${who ? "_" + who.replace(/[\\/:*?"<>|\s]+/g, "-") : ""}.${extensionFor(type, path)}`, date: new Date(row.created_at) });
+    };
+    messages.forEach(m => add("chat", m, bkNameOf(m.sender_id), m.media_path, m.media_type));
+    posts.forEach(p => add("memories", p, bkNameOf(p.author_id), p.media_path, p.media_type));
+    gifts.forEach(g => add("gifts", g, bkNameOf(g.sender_id), g.media_path, g.media_path));
+    dates.forEach(d => add("special-dates", d, "", d.cover_path, d.cover_path));
+    if (!jobs.length) { bkBusy(false, t("bk.none"), "ok"); return; }
+    const zip = new ZipWriter(), problems = [], fileOf = new Map();
+    let n = 0;
+    for (const job of jobs) {
+      bkBusy(true, t("bk.progress", { n: nf(++n), total: nf(jobs.length) }) + (n === 1 ? " " + t("bk.big") : ""));
+      try {
+        const url = await signedUrl(job.path); if (!url) throw new Error("no link");
+        const res = await fetch(url); if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        const expected = Number(res.headers.get("content-length"));
+        if (expected && buf.length !== expected) throw new Error("incomplete download");
+        fileOf.set(job.path, zip.addFile(job.name, buf, job.date));
+      } catch (e) { problems.push(`${job.path}\t${e.message}`); }
+    }
+    const chatOpts = { messages, nameOf: bkNameOf, lang: getLang(), labels: bkLabels(), mediaFile: m => fileOf.get(m.media_path) || null };
+    const enc = new TextEncoder();
+    zip.addFile("messages.html", enc.encode(readableChat(chatOpts, "html")));
+    zip.addFile("messages.txt", enc.encode(readableChat(chatOpts, "txt")));
+    if (problems.length) zip.addFile("ERRORS.txt", enc.encode(problems.join("\r\n") + "\r\n"));
+    bkBusy(true, t("bk.zipping"));
+    saveBlob(zip.finish(), `my-love-media-${today()}.zip`);
+    bkBusy(false, problems.length ? t("bk.doneErr", { bad: nf(problems.length) }) : t("bk.doneMedia", { n: nf(jobs.length) }), problems.length ? "bad" : "ok");
+  } catch (e) { bkBusy(false, friendlyError(e), "bad"); }
+}
 async function exportStory() {
   const btn = $("export-btn"); btn.disabled = true; toast(t("export.working"));
   try {
@@ -1215,10 +1279,7 @@ async function exportStory() {
     const result = { app: "My Love", exported_at: new Date().toISOString(), couple_id: appState.coupleId,
       members: [{ user_id: me(), name: appState.profile?.display_name }, appState.partner && { user_id: appState.partner.user_id, name: appState.partner.display_name }].filter(Boolean) };
     for (const name of tables) result[name] = await fetchAll(name, name === "message_edits" ? "changed_at" : "created_at");
-    const blob = new Blob([JSON.stringify(result, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `my-love-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    saveBlob(new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }), `my-love-backup-${new Date().toISOString().slice(0, 10)}.json`);
     toast(t("export.done"));
   } catch (e) { toast(friendlyError(e)); } finally { btn.disabled = false; }
 }
@@ -1297,6 +1358,10 @@ function bindUI() {
   $("password-form").addEventListener("submit", onPasswordChange);
 
   $("export-btn").addEventListener("click", exportStory);
+  $("bk-json").addEventListener("click", async () => { bkBusy(true, t("export.working")); await exportStory(); bkBusy(false, t("export.done"), "ok"); });
+  $("bk-media").addEventListener("click", exportMedia);
+  $("bk-msg-html").addEventListener("click", () => exportMessages("html"));
+  $("bk-msg-txt").addEventListener("click", () => exportMessages("txt"));
 
   // language
   const toggleLang = () => setLang(getLang() === "en" ? "fa" : "en");

@@ -187,6 +187,20 @@
               <div class="set-msg" id="pass-msg" role="status" aria-live="polite"></div>
             </form>
 
+            <div class="set-card" id="backup-card">
+              <h4 data-i18n="bk.title">Backup</h4>
+              <p class="set-hint" data-i18n="bk.hint">Keep a copy of our story on your own phone or computer. Photos and videos come as one ZIP file, exactly as they were sent. Messages come as a page or a text file you can simply read.</p>
+              <div class="set-actions">
+                <button type="button" class="btn btn-primary" id="bk-media"><bdi data-i18n="bk.media">Photos and videos (ZIP)</bdi></button>
+              </div>
+              <div class="set-actions">
+                <button type="button" class="btn btn-soft" id="bk-msg-html"><bdi data-i18n="bk.msgHtml">Messages (readable page)</bdi></button>
+                <button type="button" class="btn btn-soft" id="bk-msg-txt"><bdi data-i18n="bk.msgTxt">Messages (text file)</bdi></button>
+              </div>
+              <button type="button" class="text-button" id="bk-json" data-i18n="bk.json">Full technical copy (JSON, for developers)</button>
+              <div class="set-msg" id="bk-status" role="status" aria-live="polite"></div>
+            </div>
+
             <div class="set-card">
               <h4 data-i18n="lock.title">App lock</h4>
               <label class="check-row"><input id="lock-toggle" type="checkbox"><span data-i18n="lock.toggle">Lock the app when I leave it</span></label>

@@ -1,7 +1,7 @@
 // Network first, cache as the offline fallback: a new release reaches everyone on their next visit
 // (the previous cache-first worker kept serving the old app.js forever).
-const CACHE = "my-love-shell-v4";
-const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./i18n.js", "./manifest.webmanifest", "./icons/logo-mark-128.png", "./icons/icon-192.png"];
+const CACHE = "my-love-shell-v5";
+const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./i18n.js", "./export.js", "./manifest.webmanifest", "./icons/logo-mark-128.png", "./icons/icon-192.png"];
 self.addEventListener("install", event => { self.skipWaiting(); event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))); });
 self.addEventListener("activate", event => event.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
