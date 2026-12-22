@@ -231,8 +231,8 @@ select tap.expect_err('A cannot attach a file from ANOTHER couple''s folder',
   $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c2c2c2c2-0000-0000-0000-000000000002/chat/y.jpg','image/jpeg')$$, '%Invalid media path%');
 select tap.expect_err('path tricks with .. are rejected',
   $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/../c2c2c2c2-0000-0000-0000-000000000002/y.jpg','image/jpeg')$$, '%Invalid media path%');
-select tap.expect_err('only image/video types are accepted',
-  $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/chat/z.exe','application/x-msdownload')$$, '%messages_media_check%');
+select tap.expect_err('a malformed content type is rejected (any real type is allowed since 006)',
+  $$insert into public.messages (couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/chat/z.exe','application x-msdownload')$$, '%messages_media_check%');
 select tap.expect_err('a file without type is rejected',
   $$insert into public.messages (couple_id, sender_id, body, media_path) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','look','c1c1c1c1-0000-0000-0000-000000000001/chat/z.jpg')$$, '%messages_media_check%');
 select tap.expect_err('the attachment cannot be swapped afterwards',
@@ -367,6 +367,27 @@ select tap.expect_err('the archive cannot be deleted', $$delete from public.item
 select tap.expect_err('even the owner cannot really delete a hidden memory', $$delete from public.posts$$, '%keeps everything forever%');
 set role anon;
 select tap.expect_err('anon cannot edit a memory', $$update public.posts set caption = 'x'$$, 'permission denied%');
+reset role;
+
+-- ============================ 006: ANY FILE TYPE ==============================
+select tap.login('aaaaaaaa-0000-0000-0000-00000000000a');
+set role authenticated;
+select tap.expect_rows('member sends a PDF in chat', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type, media_name, media_size) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','', 'c1c1c1c1-0000-0000-0000-000000000001/chat/f1.pdf','application/pdf','Report 2026.pdf',123456)$$, 1);
+select tap.expect_rows('member sends a Word file with a long type', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type, media_name) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','see attached','c1c1c1c1-0000-0000-0000-000000000001/chat/f2.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document','نامه.docx')$$, 1);
+select tap.expect_rows('member sends a file whose type is unknown', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type, media_name) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','','c1c1c1c1-0000-0000-0000-000000000001/chat/f3.bin','application/octet-stream','data.bin')$$, 1);
+select tap.expect_err('a made-up content type is refused', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','','c1c1c1c1-0000-0000-0000-000000000001/chat/f4.x','not a mime')$$, '%messages_media_check%');
+select tap.expect_err('a file in another couple''s folder is still refused', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','','other/chat/f5.pdf','application/pdf')$$, '%Invalid media path%');
+select tap.expect_err('a name without a file is refused', $$insert into public.messages(couple_id, sender_id, body, media_name) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','hi','x.pdf')$$, '%messages_media_check%');
+select tap.expect_err('an absurd file size is refused', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type, media_size) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','','c1c1c1c1-0000-0000-0000-000000000001/chat/f6.zip','application/zip',-5)$$, '%messages_media_check%');
+select tap.expect_err('the name of a sent file cannot be changed afterwards', $$update public.messages set media_name = 'evil.exe' where media_path like '%f1.pdf'$$, 'permission denied%');
+select tap.expect_rows('memory with a document', $$insert into public.posts(couple_id, author_id, caption, media_path, media_type, media_name, media_size) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','our plan','c1c1c1c1-0000-0000-0000-000000000001/memories/m1.pdf','application/pdf','plan.pdf',2048)$$, 1);
+select tap.expect_rows('gift with a music file', $$insert into public.gifts(couple_id, sender_id, receiver_id, gift_type, title, media_path, media_type, media_name, media_size) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','bbbbbbbb-0000-0000-0000-00000000000b','media','our song','c1c1c1c1-0000-0000-0000-000000000001/gifts/g1.mp3','audio/mpeg','song.mp3',4000000)$$, 1);
+reset role;
+select tap.check('the bucket accepts every content type', (select allowed_mime_types is null from storage.buckets where id = 'couple-media'));
+select tap.check('the 50 MB per-file limit is still there', (select file_size_limit = 52428800 from storage.buckets where id = 'couple-media'));
+select tap.check('older photo and video messages are untouched', (select count(*) >= 1 from public.messages where media_type like 'image/%' or body = 'old message one'));
+set role anon;
+select tap.expect_err('anon cannot send a file', $$insert into public.messages(couple_id, sender_id, body, media_path, media_type) values ('c1c1c1c1-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-00000000000a','','c1c1c1c1-0000-0000-0000-000000000001/chat/z.pdf','application/pdf')$$, 'permission denied%');
 reset role;
 
 -- ============================ FOREVER (superuser) =============================

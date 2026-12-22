@@ -50,8 +50,13 @@ $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && echo 
 step "4d. Apply migration 005 (edit / hide memories, gifts, dates)"
 $PSQL -f "$WORK/migrations/005_edit_delete_items.sql" >/dev/null && echo "ok"
 
+step "4e. Apply migration 006 (any file type)"
+$PSQL -f "$WORK/migrations/006_any_file_type.sql" >/dev/null && echo "ok"
+
 step "5. Apply ALL migrations AGAIN (must be idempotent)"
 $PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && $PSQL -f "$WORK/migrations/005_edit_delete_items.sql" >/dev/null && echo "ok"
+
+$PSQL -f "$WORK/migrations/006_any_file_type.sql" >/dev/null && echo "PASS  006 is idempotent"
 
 step "6. Old data survived the upgrade unchanged?"
 AFTER="$($PSQL -At -c "select md5(string_agg(id::text||couple_id::text||sender_id::text||body||created_at::text, '|' order by id)) from public.messages where id in ('00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000b1')")"
@@ -63,6 +68,10 @@ $PSQL -f "$WORK/tests/db/02_rls_tests.sql" | tee "$WORK/result.txt"
 grep -q 'ALL DB TESTS PASSED' "$WORK/result.txt"
 
 step "8. ROLLBACK works and keeps every message"
+$PSQL -f "$WORK/migrations/006_any_file_type_rollback.sql" >/dev/null
+FILES_KEPT="$($PSQL -At -c "select count(*) from public.messages where media_type = 'application/pdf'")"
+echo "file messages kept by rollback 006: $FILES_KEPT"; [ "$FILES_KEPT" -ge 1 ]
+BK="$($PSQL -At -c "select array_length(allowed_mime_types,1) from storage.buckets where id='couple-media'")"; echo "bucket types after rollback 006: $BK"; [ "$BK" = "8" ]
 $PSQL -f "$WORK/migrations/005_edit_delete_items_rollback.sql" >/dev/null
 P5="$($PSQL -At -c "select count(*) from pg_policies where policyname in ('authors change own posts','senders change own gifts','creators change own dates')")"
 echo "item policies left after rollback 005: $P5"; [ "$P5" = "0" ]
@@ -86,5 +95,6 @@ echo "messages kept: $KEPT   new columns left: $COLS   new tables left: $TABS"
 
 step "9. Re-apply both migrations after rollback"
 $PSQL -f "$WORK/migrations/001_chat_upgrade.sql" >/dev/null && $PSQL -f "$WORK/migrations/002_chat_media_reactions.sql" >/dev/null && $PSQL -f "$WORK/migrations/004_profile_and_home_picture.sql" >/dev/null && $PSQL -f "$WORK/migrations/005_edit_delete_items.sql" >/dev/null && echo "PASS  migrations re-apply cleanly after rollback"
+$PSQL -f "$WORK/migrations/006_any_file_type.sql" >/dev/null && echo "PASS  006 re-applies after its rollback"
 
 echo; echo "ALL DATABASE CHECKS PASSED"

@@ -15,7 +15,7 @@ const server = http.createServer((req, res) => {
 const COUPLE = "couple-1";
 const USERS = { alice: { id: "u-alice", email: "alice@test", name: "Alice" }, bob: { id: "u-bob", email: "bob@test", name: "Bob" } };
 
-function makeBackend({ upgrade = true, chat2 = true, profile = true, items = true } = {}) {
+function makeBackend({ upgrade = true, chat2 = true, profile = true, items = true, files = true } = {}) {
   const db = { posts: [], gifts: [], special_dates: [], messages: [], message_reads: [], member_presence: [], couple_members: [
     { couple_id: COUPLE, user_id: USERS.alice.id, display_name: "Alice" }, { couple_id: COUPLE, user_id: USERS.bob.id, display_name: "Bob" }
   ], couples: [{ id: COUPLE, title: "Our little world", hero_path: null }], posts: [], special_dates: [], gifts: [], message_edits: [], message_reactions: [] };
@@ -37,6 +37,7 @@ function makeBackend({ upgrade = true, chat2 = true, profile = true, items = tru
     if (!profile && /avatar_path|hero_path/.test(q.cols || "")) return { error: `column ${q.table}.${/avatar_path/.test(q.cols) ? "avatar_path" : "hero_path"} does not exist` };
     if (!profile && q.action === "update" && ["couple_members", "couples"].includes(q.table)) return { error: "permission denied for table " + q.table };
     const OWNER = { posts: "author_id", gifts: "sender_id", special_dates: "created_by" };
+    if (!files && /media_name/.test(q.cols || "")) return { error: `column ${q.table}.media_name does not exist` };
     if (!items && OWNER[q.table] && /deleted_at/.test(q.cols || "")) return { error: `column ${q.table}.deleted_at does not exist` };
     if (!items && OWNER[q.table] && q.action === "update") return { error: "permission denied for table " + q.table };
     const match = (r) => q.filters.every(([op, c, v]) => op === "eq" ? r[c] === v : op === "lt" ? r[c] < v : op === "gt" ? r[c] > v : v.includes(r[c]));
@@ -122,8 +123,8 @@ const check = (label, ok, detail = "") => { results.push([ok, label, detail]); i
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 4000) { const end = Date.now() + ms; while (Date.now() < end) { try { if (await fn()) return true; } catch { /* retry */ } await sleep(60); } return false; }
 
-async function openUser(browser, backend, user, { viewport, lang, port, lock = false } = {}) {
-  const ctx = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 }, locale: lang === "fa" ? "fa-IR" : "en-US", serviceWorkers: "block" });
+async function openUser(browser, backend, user, { viewport, lang, port, lock = false, touch = false } = {}) {
+  const ctx = await browser.newContext({ hasTouch: touch, isMobile: touch, viewport: viewport || { width: 1280, height: 800 }, locale: lang === "fa" ? "fa-IR" : "en-US", serviceWorkers: "block" });
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
   await page.route(/googleapis|gstatic|unsplash/, r => r.abort());
@@ -302,7 +303,8 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
   // photo from A, caption, preview, lightbox
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   await A.page.setInputFiles("#chat-file", { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
-  check("a PDF is refused with a clear message and nothing is attached", (await A.page.$eval("#attach-preview", e => e.classList.contains("hidden"))) && /isn't supported|Only images/.test(await A.page.textContent("#toast")));
+  check("a PDF is now accepted and shown as a chip with its name and size", !(await A.page.$eval("#attach-preview", e => e.classList.contains("hidden"))) && /notes\.pdf · 4 B/.test(await A.page.textContent("#attach-preview")));
+  await A.page.click("#attach-remove");
   await A.page.setInputFiles("#chat-file", { name: "love.png", mimeType: "image/png", buffer: PNG });
   check("choosing a photo shows a preview chip", !(await A.page.$eval("#attach-preview", e => e.classList.contains("hidden"))) && (await A.page.textContent("#attach-preview")).includes("love.png"));
   await A.page.fill("#message-input", "our first photo"); await A.page.click(".send-button");
@@ -629,10 +631,10 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     check("the bubble follows the finger but stops at 90 px", /translateX\(90px\)/.test(moved));
     check("dragging a message to the right (past 60 px) starts a reply to it", await until(async () => /drag me to reply/.test(await ctxText())));
     check("the bubble springs back", await until(async () => (await ph.page.$$eval("#messages-list .message", m => m.every(x => !x.style.transform)))));
-    await ph.page.click("#composer-cancel").catch(async () => { await ph.page.keyboard.press("Escape"); });
+    await ph.page.click("#ctx-cancel").catch(async () => { await ph.page.keyboard.press("Escape"); });
     await swipe("my own message", 120);
     check("it also works on your own messages", await until(async () => /my own message/.test(await ctxText())));
-    await ph.page.click("#composer-cancel").catch(() => {});
+    await ph.page.click("#ctx-cancel").catch(() => {});
     await swipe("drag me to reply", 120, 90);
     check("a mostly-vertical drag is a normal scroll and does not reply", !/drag me to reply/.test(await ctxText()));
     await swipe("drag me to reply", -120);
@@ -650,6 +652,9 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
       { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "look at this", media_path: `${COUPLE}/chat/one.png`, media_type: "image/png", created_at: new Date(now - 4000).toISOString() },
       { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "", media_path: `${COUPLE}/chat/two.mp4`, media_type: "video/mp4", created_at: new Date(now - 3000).toISOString() });
     const o = await openUser(browser, be6, USERS.alice, { port });
+    await openChat(o);
+    check("chat photos: the links for all photos come in one batch request", await until(async () => (await o.page.evaluate(() => window.__batch || 0)) >= 1) && await until(async () => (await o.page.$$eval("#messages-list [data-media-path]", els => els.every(e => e.getAttribute("src")))) ));
+    await o.page.locator('.sidebar [data-page="home"]:visible, .mobile-nav [data-page="home"]:visible').first().click();
     await o.page.locator('.sidebar [data-page="settings"], #profile-chip').first().click();
     await o.page.waitForSelector("#page-settings.active");
     check("settings has the backup card with 3 clear buttons", (await o.page.locator("#backup-card button").count()) === 4 && await o.page.isVisible("#bk-media") && await o.page.isVisible("#bk-msg-html") && await o.page.isVisible("#bk-msg-txt"));
@@ -667,12 +672,111 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     let t = ""; try { t = require("child_process").execFileSync("unzip", ["-t", zip.file], { encoding: "utf8" }); } catch (e) { t = String(e.stdout || e); }
     check("the ZIP is valid (no damaged files)", /No errors detected/.test(t), t.slice(-200));
     const listing = require("child_process").execFileSync("unzip", ["-Z1", zip.file], { encoding: "utf8" }).split("\n").filter(Boolean);
-    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt"), listing.join(","));
+    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt") && listing.includes("manifest.json"), listing.join(","));
+    { const mf = JSON.parse(require("child_process").execFileSync("unzip", ["-p", zip.file, "manifest.json"], { encoding: "utf8" })); check("manifest.json maps every file to its original storage path (for restore)", mf.files.length === 2 && mf.files.every(f => f.path.startsWith(COUPLE + "/chat/") && listing.includes(f.file))); }
     check("file names are sorted by date and carry the sender", listing.some(n => /^chat\/\d{4}-\d\d-\d\d_\d\d-\d\d_Bob\.(png|mp4)$/.test(n)), listing.join(","));
     check("backup finished with a clear message and buttons are enabled again", await until(async () => /Done: 2 file/.test(await o.page.textContent("#bk-status")) && !(await o.page.$eval("#bk-media", e => e.disabled))), await o.page.textContent("#bk-status"));
     check("backup: no JavaScript errors", o.errors.length === 0, o.errors.join(" | "));
     await o.page.screenshot({ path: process.env.SHOT_DIR ? require("path").join(process.env.SHOT_DIR, "backup-card.png") : "/tmp/backup-card.png" }).catch(() => {});
     await o.ctx.close();
+  }
+
+
+  // ================================================================ phone: REAL touch input (browser input pipeline, touch-action, scrolling) in English and Persian
+  for (const lang of ["en", "fa"]) {
+    const be11 = makeBackend();
+    for (let i = 0; i < 25; i++) be11.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: i % 2 ? USERS.alice.id : USERS.bob.id, body: `filler ${i}`, created_at: new Date(Date.now() - (60 - i) * 60000).toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    be11.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "real finger reply", created_at: new Date().toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    const ph = await openUser(browser, be11, USERS.alice, { port, lang, touch: true, viewport: { width: 390, height: 844 } });
+    await openChat(ph);
+    const cdp = await ph.ctx.newCDPSession(ph.page);
+    const tp = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+    const centre = async (text) => ph.page.evaluate((text) => { const el = [...document.querySelectorAll("#messages-list .message")].find(m => m.textContent.includes(text)); el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; }, text);
+    const finger = async (text, dx, dy = 0, steps = 12) => { await centre(text); await sleep(600); const c = await centre(text); await sleep(300); await tp("touchStart", c.x, c.y); for (let i = 1; i <= steps; i++) { await tp("touchMove", c.x + dx * i / steps, c.y + dy * i / steps); await sleep(16); } const moved = await ph.page.evaluate((text) => [...document.querySelectorAll("#messages-list .message")].find(m => m.textContent.includes(text)).style.transform, text); await tp("touchEnd", c.x + dx, c.y + dy); await sleep(150); return moved; };
+    const ctxText = () => ph.page.textContent("#composer-context").catch(() => "");
+    const top0 = await ph.page.$eval("#messages-list", e => e.scrollTop);
+    const moved = await finger("real finger reply", 130);
+    check(`[${lang}] real finger: the bubble follows the finger to the right`, /translateX\(/.test(moved), moved);
+    check(`[${lang}] real finger: swiping right starts the reply`, await until(async () => /real finger reply/.test(await ctxText())), await ctxText());
+    check(`[${lang}] real finger: the chat did not scroll sideways or jump`, await ph.page.$eval("#messages-list", e => e.scrollLeft === 0) && (await ph.page.evaluate(() => document.documentElement.scrollLeft + document.body.scrollLeft)) === 0);
+    await ph.page.click("#ctx-cancel");
+    check(`[${lang}] real finger: the reply box can be closed`, await until(async () => await ph.page.$eval("#composer-context", e => e.classList.contains("hidden"))));
+    await finger("real finger reply", 30);
+    check(`[${lang}] real finger: a short drag does not reply`, await ph.page.$eval("#composer-context", e => e.classList.contains("hidden")));
+    const before = await ph.page.$eval("#messages-list", e => e.scrollTop);
+    await finger("filler 12", 5, -200);
+    const after = await ph.page.$eval("#messages-list", e => e.scrollTop);
+    check(`[${lang}] real finger: a vertical swipe still scrolls the chat and does not reply`, after !== before && await ph.page.$eval("#composer-context", e => e.classList.contains("hidden")), `${before} -> ${after}`);
+    if (lang === "fa" && process.env.SHOT_DIR) { await finger("real finger reply", 70).catch(() => {}); }
+    check(`[${lang}] real finger: no JavaScript errors`, ph.errors.length === 0, ph.errors.join(" | "));
+    await ph.ctx.close();
+  }
+
+
+  // ================================================================ ANY file type: chat, memories, gifts (and the partner sees them)
+  {
+    const be7 = makeBackend();
+    const a = await openUser(browser, be7, USERS.alice, { port }), b = await openUser(browser, be7, USERS.bob, { port });
+    await openChat(a); await openChat(b);
+    const sendFile = async (file, text = "") => { await until(async () => !(await a.page.$eval("#message-input", e => e.disabled)) && await a.page.$eval("#attach-preview", e => e.classList.contains("hidden"))); await a.page.setInputFiles("#chat-file", file); if (text) await a.page.fill("#message-input", text); await a.page.click(".send-button"); };
+    const kinds = [
+      { name: "Report 2026.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 hello") },
+      { name: "نامه عاشقانه.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("PK\u0003\u0004docx") },
+      { name: "all photos.zip", mimeType: "application/zip", buffer: Buffer.from("PK\u0003\u0004zip") },
+      { name: "song.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("ID3audio") },
+      { name: "mystery", mimeType: "", buffer: Buffer.from("???") },
+      { name: "IMG_0001.heic", mimeType: "image/heic", buffer: Buffer.from("heic") },
+      { name: "program.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("MZ") },
+      { name: "page.html", mimeType: "text/html", buffer: Buffer.from("<script>alert(1)</script>") },
+    ];
+    for (const f of kinds) {
+      await sendFile(f, "about " + f.name);
+      check(`chat: "${f.name}" is sent (type "${f.mimeType || "unknown"}")`, await until(async () => be7.db.messages.some(m => m.media_name === f.name && m.media_path.startsWith(`${COUPLE}/chat/`) && /^[a-z0-9.+_-]+\/[a-z0-9.+_-]+$/.test(m.media_type))));
+    }
+    check("chat: a file without a type is saved as application/octet-stream", be7.db.messages.find(m => m.media_name === "mystery")?.media_type === "application/octet-stream");
+    check("chat: the size is saved", be7.db.messages.find(m => m.media_name === "Report 2026.pdf")?.media_size === 14);
+    check("chat: the partner sees every file as a card with its real name (Persian too)", await until(async () => (await b.page.locator("#messages-list .file-card").count()) === 7 && (await b.page.locator("#messages-list .file-card", { hasText: "نامه عاشقانه.docx" }).count()) === 1));
+    check("chat: an mp3 gets a player and the partner sees it", await until(async () => (await b.page.locator("#messages-list audio[src]").count()) === 1));
+    check("chat: an unsupported photo format (HEIC) is a downloadable file, never a broken picture", (await b.page.locator("#messages-list .file-card", { hasText: "IMG_0001.heic" }).count()) === 1 && (await b.page.locator("#messages-list img.chat-img").count()) === 0);
+    check("chat: an html file is a plain card (never opened or run inside the app)", (await b.page.locator("#messages-list .file-card", { hasText: "page.html" }).count()) === 1 && !(await b.page.evaluate(() => !!window.__xss)));
+    check("chat: the card shows the size", /14 B/.test(await b.page.locator("#messages-list .file-card", { hasText: "Report 2026.pdf" }).textContent()));
+    // clicking the card downloads (a signed link with the real name is requested)
+    await b.page.evaluate(() => { window.__dl = []; const orig = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download !== undefined && this.hasAttribute("download")) { window.__dl.push(this.getAttribute("download")); return; } return orig.call(this); }; });
+    await b.page.locator("#messages-list .file-card", { hasText: "Report 2026.pdf" }).click();
+    check("chat: clicking the card starts a download with the original file name", await until(async () => (await b.page.evaluate(() => window.__dl)).includes("Report 2026.pdf")));
+    // an empty file and a file over 50 MB are refused politely
+    await a.page.setInputFiles("#chat-file", { name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
+    check("chat: an empty file is refused", /empty/.test(await a.page.textContent("#toast")) && (await a.page.$eval("#attach-preview", e => e.classList.contains("hidden"))));
+    await a.page.evaluate(() => { const f = new File(["x"], "huge.bin"); Object.defineProperty(f, "size", { value: 51 * 1024 * 1024 }); const dt = new DataTransfer(); dt.items.add(f); const i = document.getElementById("chat-file"); i.files = dt.files; i.dispatchEvent(new Event("change", { bubbles: true })); });
+    check("chat: a file over 50 MB is refused with a clear message", /50 MB/.test(await a.page.textContent("#toast")) && (await a.page.$eval("#attach-preview", e => e.classList.contains("hidden"))));
+
+    // memories
+    await a.page.locator('.sidebar [data-page="memories"]:visible, .mobile-nav [data-page="memories"]:visible').first().click();
+    await a.page.fill("#post-caption", "our plan");
+    await a.page.setInputFiles("#post-file", { name: "plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF plan") });
+    await a.page.click("#post-form button[type=submit]");
+    check("memories: a PDF can be saved with its name", await until(async () => be7.db.posts.some(p => p.media_name === "plan.pdf" && p.media_type === "application/pdf")));
+    check("memories: it appears as a download card", await until(async () => (await a.page.locator("#memories-grid .file-card", { hasText: "plan.pdf" }).count()) === 1));
+    // gifts
+    await a.page.locator('.sidebar [data-page="gifts"]:visible, .mobile-nav [data-page="gifts"]:visible').first().click();
+    await a.page.check('input[name="gift-type"][value="media"]');
+    await a.page.fill("#gift-title", "our song");
+    await a.page.setInputFiles("#gift-file", { name: "song.zip", mimeType: "application/zip", buffer: Buffer.from("PKzip") });
+    await a.page.click("#gift-form button[type=submit]");
+    check("gifts: a zip can be sent as a gift", await until(async () => be7.db.gifts.some(g => g.media_name === "song.zip" && g.media_type === "application/zip")));
+    check("gifts: it appears as a download card", await until(async () => (await a.page.locator("#gifts-grid .file-card", { hasText: "song.zip" }).count()) === 1));
+    // the date cover stays image-only
+    check("dates: the cover picker still only offers pictures", (await a.page.getAttribute("#event-file", "accept")) === "image/*");
+    check("any file: no JavaScript errors", a.errors.length === 0 && b.errors.length === 0, a.errors.concat(b.errors).join(" | "));
+    await a.ctx.close(); await b.ctx.close();
+
+    // an older database (migration 006 not applied): photos and videos still work, nothing breaks
+    const old6 = makeBackend({ files: false });
+    const o6 = await openUser(browser, old6, USERS.alice, { port }); await openChat(o6);
+    await o6.page.setInputFiles("#chat-file", { name: "love.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+    await o6.page.fill("#message-input", "photo on an older database"); await o6.page.click(".send-button");
+    check("older database: a photo is still sent (no name/size columns used)", await until(async () => old6.db.messages.some(m => m.body === "photo on an older database" && m.media_type === "image/png" && !("media_name" in m))));
+    await o6.ctx.close();
   }
 
   // ================================================================ old database (migration not applied yet)

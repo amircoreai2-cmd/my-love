@@ -1,5 +1,5 @@
 // Tests for export.js: the ZIP must be a valid archive with byte-identical files, and the readable chat must read well.
-import { ZipWriter, crc32, readableChat, extensionFor, stamp } from "../export.js";
+import { ZipWriter, crc32, readableChat, extensionFor, stamp, mediaKind, cleanType, prettySize, fileIcon } from "../export.js";
 import { writeFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -46,4 +46,17 @@ ok(html.includes('dir="rtl"') && html.includes('src="chat/x.jpg"') && html.inclu
 ok((html.match(/class="day"/g) || []).length === 2, "html: one separator per day");
 const noMedia = readableChat({ ...o, mediaFile: undefined }, "html");
 ok(!noMedia.includes("<img") && noMedia.includes("nomedia"), "without files the page names the photo instead of a broken image");
+
+// any file type helpers
+ok(mediaKind("image/jpeg") === "image" && mediaKind("image/heic") === "file" && mediaKind("image/svg+xml") === "file", "only displayable pictures are shown inline (HEIC and SVG are downloaded)");
+ok(mediaKind("video/mp4") === "video" && mediaKind("video/x-msvideo") === "file" && mediaKind("audio/mpeg") === "audio" && mediaKind("application/pdf") === "file" && mediaKind("") === "file" && mediaKind(undefined) === "file", "kinds: video, audio, everything else is a file");
+ok(cleanType({ type: "Application/PDF; charset=x", name: "a" }) === "application/pdf", "type is cleaned (lowercase, no parameters)");
+ok(cleanType({ type: "", name: "Report.PDF" }) === "application/pdf" && cleanType({ type: "", name: "song.mp3" }) === "audio/mpeg" && cleanType({ type: "", name: "mystery" }) === "application/octet-stream", "empty type: guessed from the extension, else octet-stream");
+ok(cleanType({ type: "not a mime", name: "x.zip" }) === "application/zip", "a broken type never reaches the database");
+ok(prettySize(0) === "0 B" && prettySize(1536) === "2 KB" && prettySize(5 * 1048576) === "5.0 MB" && prettySize(3e9).endsWith("GB"), "sizes read well");
+ok(fileIcon("application/pdf", "a.pdf") === "📕" && fileIcon("", "x.zip") === "🗜" && fileIcon("audio/mpeg", "s.mp3") === "🎵" && fileIcon("application/x", "z") === "📄", "icons by kind");
+const fm = [{ id: "9", sender_id: "a", body: "", media_path: "p/x.pdf", media_type: "application/pdf", media_name: "Report 2026.pdf", media_size: 2400000, created_at: "2026-12-20T10:00:00Z" }];
+const fo = { messages: fm, nameOf: () => "Amir", lang: "en", labels: { ...labels, file: "File", audio: "Audio" }, mediaFile: () => "chat/r.pdf" };
+ok(readableChat(fo, "txt").includes("[File Report 2026.pdf: chat/r.pdf]"), "txt names a document");
+ok(/<a class="filelink" href="chat\/r\.pdf" download="Report 2026\.pdf">📎 Report 2026\.pdf \(2\.3 MB\)/.test(readableChat(fo, "html")), "html links a document with its name and size");
 console.log(`\n${pass}/${pass} passed`);
