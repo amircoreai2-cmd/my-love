@@ -266,3 +266,17 @@ html[dir="rtl"] .news-head h3,html[dir="rtl"] .welcome-chip strong{font-family:V
 .message.swiping{transition:none}
 .message:not(.swiping){transition:transform .18s ease}
 .message.swiping::before{content:"↩";position:absolute;left:-46px;top:50%;margin-top:-17px;width:34px;height:34px;border-radius:50%;background:#f4e1de;color:#9b5560;display:grid;place-items:center;font-size:17px;opacity:var(--swipe,0);transform:scale(calc(.5 + var(--swipe,0) * .5))}
+
+/* ---- any file type: a tidy card that downloads ---- */
+.msg-file{min-width:200px;max-width:100%}
+.msg-file .file-name{font-size:13px;margin-bottom:4px;overflow-wrap:anywhere}
+.msg-file audio{width:100%;max-width:280px;display:block}
+.file-card{display:flex;align-items:center;gap:10px;width:100%;max-width:320px;text-align:start;background:rgba(255,255,255,.7);border:1px solid rgba(120,60,80,.18);border-radius:12px;padding:8px 10px;cursor:pointer;color:inherit;font:inherit}
+.file-card:hover{background:#fff}
+.file-ico{font-size:26px;line-height:1}
+.file-meta{flex:1;min-width:0;display:flex;flex-direction:column}
+.file-meta b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-meta small{font-size:12px;color:var(--muted)}
+.file-dl{font-size:16px;opacity:.7}
+.memory-media .file-card{margin:14px;width:auto}
+.memory-media audio{width:calc(100% - 28px);margin:14px}

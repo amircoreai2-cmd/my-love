@@ -24,7 +24,7 @@ alter table public.messages drop constraint if exists messages_media_check;
 alter table public.messages add constraint messages_media_check check (
   (media_path is null and media_type is null)
   or (media_path is not null and media_type is not null and media_type ~ '^(image|video)/[a-z0-9.+-]+$' and char_length(media_path) <= 300)
-);
+) not valid;   -- NOT VALID so that re-running 001..006 in order still works once other file types exist (006 widens this rule again)
 
 -- Insert guard (replaces the 001 version): same rules + the file must live in THIS couple's folder.
 create or replace function public.messages_guard_insert()

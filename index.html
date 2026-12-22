@@ -132,7 +132,7 @@
               <div id="attach-preview" class="attach-preview hidden"></div>
               <form id="message-form" class="composer">
                 <button id="attach-btn" class="attach-button hidden" type="button" data-i18n-aria="chat.attach" data-i18n-title="chat.attach" aria-label="Attach a photo or video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></svg></button>
-                <input id="chat-file" type="file" class="sr-only" tabindex="-1" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime">
+                <input id="chat-file" type="file" class="sr-only" tabindex="-1">
                 <textarea id="message-input" rows="1" data-i18n-aria="chat.placeholder" aria-label="Write a message" data-i18n-placeholder="chat.placeholder" placeholder="Write something lovely..." maxlength="3000" autocomplete="off" dir="auto"></textarea>
                 <button class="send-button" type="submit" data-i18n-aria="chat.send" aria-label="Send message">↗</button>
               </form>
@@ -220,7 +220,7 @@
           <div class="page-lead"><div><span class="eyebrow" data-i18n="mem.eyebrow">COLLECT THE MOMENTS</span><h3 data-i18n="mem.title">Our memory book</h3><p data-i18n="mem.sub">One photo, one thought, one moment at a time.</p></div></div>
           <form id="post-form" class="create-card">
             <label class="sr-only" for="post-caption" data-i18n="mem.caption">Caption</label><textarea id="post-caption" rows="2" maxlength="800" data-i18n-placeholder="mem.placeholder" placeholder="What should we remember about today?"></textarea>
-            <div class="form-bottom"><label class="upload-label"><bdi data-i18n="mem.add">＋ Add a photo or video</bdi><input id="post-file" type="file" accept="image/*,video/*"></label><button class="btn btn-primary" type="submit" data-i18n="mem.save">Save memory ↗</button></div>
+            <div class="form-bottom"><label class="upload-label"><bdi data-i18n="mem.add">＋ Add a photo or video</bdi><input id="post-file" type="file"></label><button class="btn btn-primary" type="submit" data-i18n="mem.save">Save memory ↗</button></div>
             <div id="post-file-name" class="file-hint"></div>
           </form>
           <div id="memories-grid" class="memory-grid large-grid"><div class="empty-card" data-i18n="mem.empty">Your memory book is waiting for its first page.</div></div>
@@ -247,7 +247,7 @@
             </div>
             <label><bdi data-i18n="gifts.giftTitle">Give your gift a title</bdi><input id="gift-title" required maxlength="90" data-i18n-placeholder="gifts.giftTitlePh" placeholder="For my favorite person"></label>
             <label><bdi data-i18n="gifts.message">Your message</bdi><textarea id="gift-message" rows="3" maxlength="700" data-i18n-placeholder="gifts.messagePh" placeholder="A little something from my heart..."></textarea></label>
-            <label id="gift-file-label" class="upload-label hidden"><bdi data-i18n="gifts.addFile">＋ Add a photo or video</bdi><input id="gift-file" type="file" accept="image/*,video/*"></label>
+            <label id="gift-file-label" class="upload-label hidden"><bdi data-i18n="gifts.addFile">＋ Add a photo or video</bdi><input id="gift-file" type="file"></label>
             <button class="btn btn-primary" type="submit" data-i18n="gifts.send">Send this little gift ♡</button>
           </form>
           <div class="section-heading"><div><span class="eyebrow" data-i18n="gifts.boxEyebrow">KEPT WITH LOVE</span><h3 data-i18n="gifts.boxTitle">Our gift box</h3></div></div>

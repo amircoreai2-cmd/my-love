@@ -47,6 +47,35 @@ export class ZipWriter {
   }
 }
 
+// What the app can show inside the page: everything else is a "file" (downloaded, never opened inline).
+export function mediaKind(type) {
+  const t = String(type || "").toLowerCase();
+  if (/^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(t)) return "image";
+  if (/^video\/(mp4|webm|quicktime|ogg|x-m4v)$/.test(t)) return "video";
+  if (/^audio\//.test(t)) return "audio";
+  return "file";
+}
+const BY_EXT = { pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain", csv: "text/csv", zip: "application/zip", rar: "application/vnd.rar", "7z": "application/x-7z-compressed", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg", aac: "audio/aac", apk: "application/vnd.android.package-archive", heic: "image/heic", svg: "image/svg+xml", json: "application/json", html: "text/html", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
+// A safe content type for any file: the browser's own answer, else by extension, else "application/octet-stream".
+export function cleanType(file) {
+  const ok = (x) => /^[a-z0-9.+_-]+\/[a-z0-9.+_-]+$/.test(x) && x.length <= 120;
+  const own = String(file?.type || "").toLowerCase().split(";")[0].trim();
+  if (ok(own)) return own;
+  const ext = (String(file?.name || "").split(".").pop() || "").toLowerCase();
+  return BY_EXT[ext] || "application/octet-stream";
+}
+export const prettySize = (n) => { n = Number(n) || 0; return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`; };
+export const fileIcon = (type, name = "") => {
+  const k = mediaKind(type), t = String(type || "").toLowerCase(), x = (name.split(".").pop() || "").toLowerCase();
+  if (k === "audio") return "🎵"; if (k === "video") return "🎬"; if (k === "image") return "🖼";
+  if (t === "application/pdf" || x === "pdf") return "📕";
+  if (/zip|rar|7z|tar|gzip/.test(t) || /^(zip|rar|7z|tar|gz)$/.test(x)) return "🗜";
+  if (/word|document/.test(t) || /^(doc|docx|odt|rtf)$/.test(x)) return "📝";
+  if (/sheet|excel|csv/.test(t) || /^(xls|xlsx|csv|ods)$/.test(x)) return "📊";
+  if (/presentation|powerpoint/.test(t) || /^(ppt|pptx|odp)$/.test(x)) return "📽";
+  return "📄";
+};
+
 export const extensionFor = (mime, path = "") => {
   const m = /\.([a-z0-9]{2,5})$/i.exec(path); if (m) return m[1].toLowerCase();
   const map = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
@@ -72,7 +101,7 @@ export function readableChat(opts, kind = "html") {
   const rows = [...messages].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   const byId = new Map(rows.map(m => [m.id, m]));
   const textOf = (m) => m.deleted_at ? `(${labels.deleted})` + (m.body ? ` ${m.body}` : "") : (m.body || "");
-  const mediaLabel = (m) => m.media_path ? (m.media_type?.startsWith("video/") ? labels.video : labels.photo) : "";
+  const mediaLabel = (m) => !m.media_path ? "" : ({ video: labels.video, image: labels.photo, audio: labels.audio || labels.file || "Audio" }[mediaKind(m.media_type)] || `${labels.file || "File"}${m.media_name ? " " + m.media_name : ""}`);
   const title = `${labels.title}`;
   const range = rows.length ? `${dayName(rows[0].created_at)} - ${dayName(rows[rows.length - 1].created_at)}` : "";
 
@@ -101,7 +130,12 @@ export function readableChat(opts, kind = "html") {
     let media = "";
     if (m.media_path && !m.deleted_at) {
       const f = mediaFile?.(m);
-      media = f ? (m.media_type?.startsWith("video/") ? `<video controls preload="none" src="${esc(f)}"></video>` : `<a href="${esc(f)}"><img loading="lazy" alt="${esc(mediaLabel(m))}" src="${esc(f)}"></a>`) : `<div class="nomedia">${esc(mediaLabel(m))}</div>`;
+      const k = mediaKind(m.media_type);
+      media = !f ? `<div class="nomedia">${esc(mediaLabel(m))}</div>`
+        : k === "video" ? `<video controls preload="none" src="${esc(f)}"></video>`
+        : k === "audio" ? `<audio controls preload="none" src="${esc(f)}"></audio>`
+        : k === "image" ? `<a href="${esc(f)}"><img loading="lazy" alt="${esc(mediaLabel(m))}" src="${esc(f)}"></a>`
+        : `<a class="filelink" href="${esc(f)}" download="${esc(m.media_name || "")}">📎 ${esc(m.media_name || mediaLabel(m))}${m.media_size ? ` (${esc(prettySize(m.media_size))})` : ""}</a>`;
     }
     const body = textOf(m);
     html += `<div class="row s${side.get(m.sender_id)}"><div class="bubble${m.deleted_at ? " gone" : ""}"><div class="who">${esc(nameOf(m.sender_id))}</div>${quote}${media}${body ? `<div class="txt" dir="auto">${esc(body)}</div>` : ""}<div class="time">${esc(clock(m.created_at))}${m.edited_at && !m.deleted_at ? ` · ${esc(labels.edited)}` : ""}</div></div></div>`;

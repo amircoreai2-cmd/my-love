@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0/+esm";
-import { ZipWriter, extensionFor, stamp, readableChat } from "./export.js";
+import { ZipWriter, extensionFor, stamp, readableChat, mediaKind, cleanType, prettySize, fileIcon } from "./export.js";
 import { t, getLang, setLang, applyStatic, nf, dateLabel, timeLabel, weekdayLabel, lastSeenLabel } from "./i18n.js";
 
 /*
@@ -113,8 +113,8 @@ async function doLoadAccount() {
   appState.partner = (rows || []).find(m => m.user_id !== appState.user.id) || null;
   appState.profile.display_name = mine.display_name || appState.user.email?.split("@")[0] || t("me.default");
   // the three feature checks are independent: ask them together (one round trip instead of three)
-  const [upgrade, chat2, items] = await Promise.all([detectUpgrade(), detectChat2(), detectItems()]);
-  appState.upgrade = upgrade; appState.chat2 = upgrade && chat2; appState.items = items;
+  const [upgrade, chat2, items, files] = await Promise.all([detectUpgrade(), detectChat2(), detectItems(), detectFiles()]);
+  appState.upgrade = upgrade; appState.chat2 = upgrade && chat2; appState.items = items; appState.files = files;
   $("attach-btn").classList.toggle("hidden", !appState.chat2);
   paintProfile(); loadHero();
   hide("auth-view"); hide("setup-view"); show("main-view"); setPage("home"); subscribeRealtime();
@@ -139,6 +139,8 @@ async function detectChat2() {
   return !error;
 }
 
+// migration 006: any file type (name and size travel with the file)
+async function detectFiles() { const { error } = await appState.supabase.from("messages").select("media_name").limit(1); return !error; }
 async function detectItems() {
   const { error } = await appState.supabase.from("posts").select("deleted_at").limit(1);
   if (error) console.info("Edit/delete of memories, gifts and dates (migration 005) not detected:", error.message);
@@ -692,22 +694,39 @@ async function signedUrlsFor(paths) {
   }
   return Promise.all(paths.map(p => signedUrl(p)));
 }
-async function uploadFile(file, folder) {
+// Uploads ANY file. Returns the storage path (the original name, type and size are kept next to it, see fileMeta()).
+async function uploadFile(file, folder, { imagesOnly = false } = {}) {
   if (!file) return null;
-  validateMedia(file);
-  const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+  validateMedia(file, imagesOnly);
+  const raw = file.name.includes(".") ? file.name.split(".").pop() : "";
+  const ext = (raw.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10)) || "bin";
   const path = `${appState.coupleId}/${folder}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await appState.supabase.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type });
+  const { error } = await appState.supabase.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: cleanType(file) });
   if (error) throw error;
   return path;
 }
+// What is saved next to the file path in the table (the name and size are only saved once migration 006 is in place).
+function fileMeta(file) {
+  const m = { media_type: cleanType(file) };
+  if (appState.files) { m.media_name = file.name.slice(0, 200) || null; m.media_size = file.size; }
+  return m;
+}
+// Files are downloaded, never opened inside the app.
+async function downloadFile(path, name) {
+  try {
+    const { data, error } = await appState.supabase.storage.from(BUCKET).createSignedUrl(path, 300, { download: name || true });
+    if (error || !data?.signedUrl) throw error || new Error("link");
+    const a = document.createElement("a"); a.href = data.signedUrl; a.download = name || ""; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { toast(friendlyError(e)); }
+}
+const fileCardHtml = (path, type, name, size) => `<button type="button" class="file-card" data-file-path="${escapeHtml(path)}" data-file-name="${escapeHtml(name || "")}" title="${escapeHtml(t("file.download"))}"><span class="file-ico" aria-hidden="true">${fileIcon(type, name || path)}</span><span class="file-meta"><b dir="auto">${escapeHtml(name || t("file.file"))}</b><small>${size ? escapeHtml(prettySize(size)) : escapeHtml((type || "").split("/").pop() || "")}</small></span><span class="file-dl" aria-hidden="true">⬇</span></button>`;
 
 async function loadHome() { await Promise.all([loadEvents("home-countdowns"), loadPosts("home-memories", 3)]); }
 
 /* ------------------------------------------------------------------- chat */
 const PAGE = 150, OLDER = 100;
 const REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "🥰"];   // same list as the database rule
-const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/webm", "video/quicktime"];
 const byId = (id) => appState.messages.find(m => m.id === id);
 const nameOf = (senderId) => senderId === me() ? t("chat.you") : (appState.partner?.display_name || t("chat.partner"));
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -718,7 +737,7 @@ function dayLabel(d) {
   const y = new Date(now); y.setDate(y.getDate() - 1);
   return sameDay(d, y) ? t("day.yesterday") : dateLabel(d);
 }
-const mediaLabel = (m) => m.media_type?.startsWith("video/") ? `🎬 ${t("chat.video")}` : `📷 ${t("chat.photo")}`;
+const mediaLabel = (m) => { const k = mediaKind(m.media_type); return k === "video" ? `🎬 ${t("chat.video")}` : k === "image" ? `📷 ${t("chat.photo")}` : k === "audio" ? `🎵 ${m.media_name || t("file.audio")}` : `📎 ${m.media_name || t("file.file")}`; };
 function snippet(m, max = 90) {
   if (m.deleted_at) return t("chat.deletedMsg");
   const s = (m.body || "").replace(/\s+/g, " ").trim();
@@ -823,9 +842,14 @@ function messageHtml(m, { cont = false } = {}) {
   let media = "";
   if (hasMedia) {
     const cached = cachedUrl(m.media_path), src = cached ? ` src="${escapeHtml(cached)}"` : "";
-    media = m.media_type?.startsWith("video/")
+    const kind = mediaKind(m.media_type);
+    media = kind === "video"
       ? `<div class="msg-media"><video class="chat-video" controls preload="metadata" playsinline data-media-path="${escapeHtml(m.media_path)}"${src}></video></div>`
-      : `<div class="msg-media"><img class="chat-img" role="button" tabindex="0" alt="${escapeHtml(t("chat.photo"))}" data-media-path="${escapeHtml(m.media_path)}"${src}></div>`;
+      : kind === "image"
+      ? `<div class="msg-media"><img class="chat-img" role="button" tabindex="0" alt="${escapeHtml(t("chat.photo"))}" data-media-path="${escapeHtml(m.media_path)}"${src}></div>`
+      : kind === "audio"
+      ? `<div class="msg-file"><div class="file-name" dir="auto">🎵 ${escapeHtml(m.media_name || t("file.audio"))}</div><audio controls preload="metadata" data-media-path="${escapeHtml(m.media_path)}"${src}></audio></div>`
+      : `<div class="msg-file">${fileCardHtml(m.media_path, m.media_type, m.media_name, m.media_size)}</div>`;
   }
   const edited = m.edited_at && !deleted ? `<span class="edited" title="${escapeHtml(t("chat.editedAt", { time: timeLabel(m.edited_at) }))}">${t("chat.edited")}</span>` : "";
   let ticks = "";
@@ -838,7 +862,7 @@ function messageHtml(m, { cont = false } = {}) {
     : (m.body ? `<div class="msg-text" dir="auto">${linkify(escapeHtml(m.body))}</div>` : "");
   const reactions = deleted ? "" : reactionsHtml(m.id);
   const avatar = !mine && !cont ? `<span class="msg-avatar avatar" data-avatar-user="${m.sender_id}" aria-hidden="true"></span>` : "";
-  const cls = `message${mine ? " mine" : ""}${deleted ? " deleted" : ""}${cont ? " cont" : ""}${hasMedia ? " has-media" : ""}`;
+  const cls = `message${mine ? " mine" : ""}${deleted ? " deleted" : ""}${cont ? " cont" : ""}${hasMedia && ["image", "video"].includes(mediaKind(m.media_type)) ? " has-media" : ""}`;
   return `<div class="${cls}" id="msg-${m.id}" data-id="${m.id}"${unread ? ' data-unread="1"' : ""}${deleted || !appState.upgrade ? "" : ' tabindex="0"'}>${avatar}${quote}${media}${text}${reactions}<div class="msg-meta">${edited}<time datetime="${m.created_at}">${timeLabel(m.created_at)}</time>${ticks}${more}</div></div>`;
 }
 
@@ -971,9 +995,10 @@ function startEdit(m) {
 }
 function resizeComposer() { const el = $("message-input"); el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; }
 
-function validateMedia(file) {
+function validateMedia(file, imagesOnly = false) {
   if (file.size > 50 * 1024 * 1024) throw new Error(t("upload.tooBig"));
-  if (!MEDIA_TYPES.includes(file.type)) throw new Error(t(file.type.startsWith("image/") || file.type.startsWith("video/") ? "upload.format" : "upload.type"));
+  if (!file.size) throw new Error(t("upload.empty"));
+  if (imagesOnly && mediaKind(cleanType(file)) !== "image") throw new Error(t("upload.imageOnly"));
 }
 function setAttach(file) {
   if (!file || !appState.chat2 || appState.composer?.mode === "edit") return;
@@ -985,9 +1010,9 @@ function renderAttach() {
   const box = $("attach-preview"), f = appState.attach;
   if (appState.attachUrl) { URL.revokeObjectURL(appState.attachUrl); appState.attachUrl = null; }
   if (!f) { box.classList.add("hidden"); box.innerHTML = ""; return; }
-  const isImg = f.type.startsWith("image/");
+  const type = cleanType(f), isImg = mediaKind(type) === "image";
   if (isImg) appState.attachUrl = URL.createObjectURL(f);
-  box.innerHTML = `${isImg ? `<img alt="" src="${appState.attachUrl}">` : `<span class="attach-icon" aria-hidden="true">🎬</span>`}<span class="attach-name">${escapeHtml(f.name)}</span><button type="button" id="attach-remove" class="ctx-cancel" aria-label="${t("chat.attachRemove")}" title="${t("chat.attachRemove")}">✕</button>`;
+  box.innerHTML = `${isImg ? `<img alt="" src="${appState.attachUrl}">` : `<span class="attach-icon" aria-hidden="true">${fileIcon(type, f.name)}</span>`}<span class="attach-name">${escapeHtml(f.name)} · ${escapeHtml(prettySize(f.size))}</span><button type="button" id="attach-remove" class="ctx-cancel" aria-label="${t("chat.attachRemove")}" title="${t("chat.attachRemove")}">✕</button>`;
   box.classList.remove("hidden");
 }
 
@@ -1011,7 +1036,7 @@ async function submitMessage(event) {
     } else {
       const row = { couple_id: appState.coupleId, sender_id: me(), body };
       if (c?.mode === "reply") row.reply_to_id = c.id;
-      if (file) { row.media_path = await uploadFile(file, "chat"); row.media_type = file.type; }
+      if (file) { row.media_path = await uploadFile(file, "chat"); Object.assign(row, fileMeta(file)); }
       const { data, error } = await appState.supabase.from("messages").insert(row).select().single();
       if (error) throw error;
       mergeMessage(data);
@@ -1132,7 +1157,11 @@ async function loadPosts(target = "memories-grid", limit = 30) {
   const cards = await Promise.all(list.map(async p => {
     rememberItem("memories", p);
     const url = await signedUrl(p.media_path);
-    const media = url ? (p.media_type?.startsWith("video/") ? `<video controls playsinline src="${url}"></video>` : `<img alt="${escapeHtml(t("mem.alt"))}" src="${url}" style="width:100%;height:100%;object-fit:cover">`) : "♡";
+    const kind = mediaKind(p.media_type);
+    const media = !p.media_path ? "♡" : kind === "file" ? fileCardHtml(p.media_path, p.media_type, p.media_name, p.media_size)
+      : !url ? "♡" : kind === "video" ? `<video controls playsinline src="${url}"></video>`
+      : kind === "audio" ? `<audio controls src="${url}"></audio>`
+      : `<img alt="${escapeHtml(t("mem.alt"))}" src="${url}" style="width:100%;height:100%;object-fit:cover">`;
     return `<article class="memory-card"><div class="memory-media">${media}</div><div class="memory-copy"><p>${escapeHtml(p.caption || t("mem.defaultCaption"))}</p><small>${dateLabel(p.created_at)}</small>${acts ? itemActions("memories", p) : ""}</div></article>`;
   }));
   el.innerHTML = cards.join("");
@@ -1166,7 +1195,10 @@ async function loadGifts() {
   const cards = await Promise.all(list.map(async g => {
     rememberItem("gifts", g);
     const url = await signedUrl(g.media_path);
-    const media = url ? `<p><a href="${url}" target="_blank" rel="noopener">${t("gifts.open")}</a></p>` : "";
+    const gk = mediaKind(g.media_type);
+    const media = !g.media_path ? "" : g.media_type && gk === "file" ? `<p>${fileCardHtml(g.media_path, g.media_type, g.media_name, g.media_size)}</p>`
+      : g.media_type && gk === "audio" && url ? `<p><audio controls src="${url}"></audio></p>`
+      : url ? `<p><a href="${url}" target="_blank" rel="noopener">${t("gifts.open")}</a></p>` : "";
     return `<article class="gift-card"><div class="gift-icon">${icons[g.gift_type] || "♡"}</div><h4>${escapeHtml(g.title)}</h4><p>${escapeHtml(g.message || t("gifts.defaultMsg"))}</p>${media}<small>${g.sender_id === me() ? t("gifts.byYou") : t("gifts.forYou")} · ${dateLabel(g.created_at)}</small>${itemActions("gifts", g)}</article>`;
   }));
   el.innerHTML = cards.join("");
@@ -1179,7 +1211,7 @@ async function submitPost(event) {
   const button = event.submitter; button.disabled = true;
   try {
     const path = await uploadFile(file, "memories");
-    const { error } = await appState.supabase.from("posts").insert({ couple_id: appState.coupleId, author_id: me(), caption, media_path: path, media_type: file?.type || null });
+    const { error } = await appState.supabase.from("posts").insert({ couple_id: appState.coupleId, author_id: me(), caption, media_path: path, ...(file ? fileMeta(file) : { media_type: null }) });
     if (error) throw error;
     $("post-caption").value = ""; $("post-file").value = ""; $("post-file-name").textContent = "";
     toast(t("mem.saved")); await loadPosts(); await loadPosts("home-memories", 3);
@@ -1189,7 +1221,7 @@ async function submitEvent(event) {
   event.preventDefault();
   const button = event.submitter; button.disabled = true;
   try {
-    const file = $("event-file").files[0]; const cover = await uploadFile(file, "dates");
+    const file = $("event-file").files[0]; const cover = await uploadFile(file, "dates", { imagesOnly: true });
     const { error } = await appState.supabase.from("special_dates").insert({ couple_id: appState.coupleId, created_by: me(), title: $("event-title").value.trim(), event_date: $("event-date").value, note: $("event-note").value.trim(), cover_path: cover });
     if (error) throw error;
     event.target.reset(); toast(t("dates.added")); await loadEvents(); await loadEvents("home-countdowns");
@@ -1202,7 +1234,7 @@ async function submitGift(event) {
     const type = document.querySelector('input[name="gift-type"]:checked').value; const file = $("gift-file").files[0];
     if (type === "media" && !file) throw new Error(t("gifts.needMedia"));
     const path = await uploadFile(file, "gifts");
-    const { error } = await appState.supabase.from("gifts").insert({ couple_id: appState.coupleId, sender_id: me(), receiver_id: appState.partner?.user_id || null, gift_type: type, title: $("gift-title").value.trim(), message: $("gift-message").value.trim(), media_path: path });
+    const { error } = await appState.supabase.from("gifts").insert({ couple_id: appState.coupleId, sender_id: me(), receiver_id: appState.partner?.user_id || null, gift_type: type, title: $("gift-title").value.trim(), message: $("gift-message").value.trim(), media_path: path, ...(file && appState.files ? fileMeta(file) : {}) });
     if (error) throw error;
     event.target.reset(); hide("gift-file-label"); toast(t("gifts.sent")); await loadGifts();
   } catch (e) { toast(friendlyError(e)); } finally { button.disabled = false; }
@@ -1229,7 +1261,7 @@ function saveBlob(blob, name) {
 }
 const today = () => new Date().toISOString().slice(0, 10);
 const bkNameOf = (uid) => (memberOf(uid)?.display_name) || "?";
-const bkLabels = () => ({ title: t("bk.chatTitle"), count: t("bk.count"), photo: t("bk.photo"), video: t("bk.video"), deleted: t("bk.deleted"), edited: t("bk.edited"), replyTo: t("bk.replyTo") });
+const bkLabels = () => ({ title: t("bk.chatTitle"), count: t("bk.count"), photo: t("bk.photo"), video: t("bk.video"), deleted: t("bk.deleted"), edited: t("bk.edited"), replyTo: t("bk.replyTo"), file: t("file.file"), audio: t("file.audio") });
 function bkBusy(on, text = "", cls = "") {
   for (const id of ["bk-media", "bk-msg-html", "bk-msg-txt", "bk-json"]) $(id).disabled = on;
   const el = $("bk-status"); el.textContent = text; el.className = "set-msg" + (cls ? " " + cls : "");
@@ -1353,6 +1385,7 @@ function bindUI() {
   $("setup-signout").addEventListener("click", doSignOut);
   $("signout").addEventListener("click", doSignOut);
   bindLock(); bindItems(); bindSwipeReply();
+  document.addEventListener("click", (e) => { const c = e.target.closest(".file-card"); if (c) { e.preventDefault(); downloadFile(c.dataset.filePath, c.dataset.fileName); } });
   document.querySelectorAll("[data-page]").forEach(b => b.addEventListener("click", () => setPage(b.dataset.page)));
   document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => setPage(b.dataset.go)));
   $("message-form").addEventListener("submit", submitMessage); $("post-form").addEventListener("submit", submitPost); $("event-form").addEventListener("submit", submitEvent); $("gift-form").addEventListener("submit", submitGift);
@@ -1439,7 +1472,7 @@ function bindUI() {
   });
   input.addEventListener("input", onComposerInput);
   input.addEventListener("blur", stopTyping);
-  input.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/")); if (f) { e.preventDefault(); setAttach(f); } });
+  input.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); setAttach(f); } });
   $("attach-btn").addEventListener("click", () => $("chat-file").click());
   $("chat-file").addEventListener("change", e => setAttach(e.target.files[0]));
   $("attach-preview").addEventListener("click", e => { if (e.target.closest("#attach-remove")) clearAttach(); });

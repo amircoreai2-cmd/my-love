@@ -150,7 +150,7 @@ for insert to authenticated with check (
 
 -- Storage: private bucket. Objects are stored under {couple_uuid}/{folder}/{filename}.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('couple-media', 'couple-media', false, 52428800, array['image/jpeg','image/png','image/webp','image/gif','image/avif','video/mp4','video/webm','video/quicktime'])
+values ('couple-media', 'couple-media', false, 52428800, null)   -- any file type (see migration 006), 50 MB per file
 on conflict (id) do update set public = false, file_size_limit = 52428800;
 
 drop policy if exists "couple members read media" on storage.objects;
