@@ -75,6 +75,6 @@ export function createClient() {
     rpc: async (name) => { const o = JSON.parse(await window.__rpc(JSON.stringify({ type: "rpc", name }))); return o.error ? { data: null, error: { message: o.error } } : { data: o.data, error: null }; },
     channel: (name, opts) => new Channel(name, opts),
     removeChannel: (ch) => { presenceCbs.delete(ch.name); window.__rpc(JSON.stringify({ type: "leave", topic: ch.name, key: ch.opts?.config?.presence?.key })); },
-    storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }, error: null }), upload: async (path, blob, opts) => { await window.__rpc(JSON.stringify({ type: "upload", path, size: blob.size, contentType: opts?.contentType })); return { error: null }; } }) }
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }, error: null }), createSignedUrls: async (paths) => { window.__batch = (window.__batch || 0) + 1; return { data: paths.map(path => ({ path, signedUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", error: null })), error: null }; }, upload: async (path, blob, opts) => { await window.__rpc(JSON.stringify({ type: "upload", path, size: blob.size, contentType: opts?.contentType })); return { error: null }; } }) }
   };
 }

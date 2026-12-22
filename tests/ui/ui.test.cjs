@@ -122,8 +122,8 @@ const check = (label, ok, detail = "") => { results.push([ok, label, detail]); i
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 4000) { const end = Date.now() + ms; while (Date.now() < end) { try { if (await fn()) return true; } catch { /* retry */ } await sleep(60); } return false; }
 
-async function openUser(browser, backend, user, { viewport, lang, port, lock = false } = {}) {
-  const ctx = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 }, locale: lang === "fa" ? "fa-IR" : "en-US", serviceWorkers: "block" });
+async function openUser(browser, backend, user, { viewport, lang, port, lock = false, touch = false } = {}) {
+  const ctx = await browser.newContext({ hasTouch: touch, isMobile: touch, viewport: viewport || { width: 1280, height: 800 }, locale: lang === "fa" ? "fa-IR" : "en-US", serviceWorkers: "block" });
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
   await page.route(/googleapis|gstatic|unsplash/, r => r.abort());
@@ -629,10 +629,10 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     check("the bubble follows the finger but stops at 90 px", /translateX\(90px\)/.test(moved));
     check("dragging a message to the right (past 60 px) starts a reply to it", await until(async () => /drag me to reply/.test(await ctxText())));
     check("the bubble springs back", await until(async () => (await ph.page.$$eval("#messages-list .message", m => m.every(x => !x.style.transform)))));
-    await ph.page.click("#composer-cancel").catch(async () => { await ph.page.keyboard.press("Escape"); });
+    await ph.page.click("#ctx-cancel").catch(async () => { await ph.page.keyboard.press("Escape"); });
     await swipe("my own message", 120);
     check("it also works on your own messages", await until(async () => /my own message/.test(await ctxText())));
-    await ph.page.click("#composer-cancel").catch(() => {});
+    await ph.page.click("#ctx-cancel").catch(() => {});
     await swipe("drag me to reply", 120, 90);
     check("a mostly-vertical drag is a normal scroll and does not reply", !/drag me to reply/.test(await ctxText()));
     await swipe("drag me to reply", -120);
@@ -650,6 +650,9 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
       { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "look at this", media_path: `${COUPLE}/chat/one.png`, media_type: "image/png", created_at: new Date(now - 4000).toISOString() },
       { id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "", media_path: `${COUPLE}/chat/two.mp4`, media_type: "video/mp4", created_at: new Date(now - 3000).toISOString() });
     const o = await openUser(browser, be6, USERS.alice, { port });
+    await openChat(o);
+    check("chat photos: the links for all photos come in one batch request", await until(async () => (await o.page.evaluate(() => window.__batch || 0)) >= 1) && await until(async () => (await o.page.$$eval("#messages-list [data-media-path]", els => els.every(e => e.getAttribute("src")))) ));
+    await o.page.locator('.sidebar [data-page="home"]:visible, .mobile-nav [data-page="home"]:visible').first().click();
     await o.page.locator('.sidebar [data-page="settings"], #profile-chip').first().click();
     await o.page.waitForSelector("#page-settings.active");
     check("settings has the backup card with 3 clear buttons", (await o.page.locator("#backup-card button").count()) === 4 && await o.page.isVisible("#bk-media") && await o.page.isVisible("#bk-msg-html") && await o.page.isVisible("#bk-msg-txt"));
@@ -667,12 +670,44 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     let t = ""; try { t = require("child_process").execFileSync("unzip", ["-t", zip.file], { encoding: "utf8" }); } catch (e) { t = String(e.stdout || e); }
     check("the ZIP is valid (no damaged files)", /No errors detected/.test(t), t.slice(-200));
     const listing = require("child_process").execFileSync("unzip", ["-Z1", zip.file], { encoding: "utf8" }).split("\n").filter(Boolean);
-    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt"), listing.join(","));
+    check("the ZIP holds both chat files, plus the readable messages", listing.filter(n => n.startsWith("chat/")).length === 2 && listing.includes("messages.html") && listing.includes("messages.txt") && listing.includes("manifest.json"), listing.join(","));
+    { const mf = JSON.parse(require("child_process").execFileSync("unzip", ["-p", zip.file, "manifest.json"], { encoding: "utf8" })); check("manifest.json maps every file to its original storage path (for restore)", mf.files.length === 2 && mf.files.every(f => f.path.startsWith(COUPLE + "/chat/") && listing.includes(f.file))); }
     check("file names are sorted by date and carry the sender", listing.some(n => /^chat\/\d{4}-\d\d-\d\d_\d\d-\d\d_Bob\.(png|mp4)$/.test(n)), listing.join(","));
     check("backup finished with a clear message and buttons are enabled again", await until(async () => /Done: 2 file/.test(await o.page.textContent("#bk-status")) && !(await o.page.$eval("#bk-media", e => e.disabled))), await o.page.textContent("#bk-status"));
     check("backup: no JavaScript errors", o.errors.length === 0, o.errors.join(" | "));
     await o.page.screenshot({ path: process.env.SHOT_DIR ? require("path").join(process.env.SHOT_DIR, "backup-card.png") : "/tmp/backup-card.png" }).catch(() => {});
     await o.ctx.close();
+  }
+
+
+  // ================================================================ phone: REAL touch input (browser input pipeline, touch-action, scrolling) in English and Persian
+  for (const lang of ["en", "fa"]) {
+    const be11 = makeBackend();
+    for (let i = 0; i < 25; i++) be11.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: i % 2 ? USERS.alice.id : USERS.bob.id, body: `filler ${i}`, created_at: new Date(Date.now() - (60 - i) * 60000).toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    be11.db.messages.push({ id: crypto.randomUUID(), couple_id: COUPLE, sender_id: USERS.bob.id, body: "real finger reply", created_at: new Date().toISOString(), edited_at: null, deleted_at: null, reply_to_id: null });
+    const ph = await openUser(browser, be11, USERS.alice, { port, lang, touch: true, viewport: { width: 390, height: 844 } });
+    await openChat(ph);
+    const cdp = await ph.ctx.newCDPSession(ph.page);
+    const tp = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+    const centre = async (text) => ph.page.evaluate((text) => { const el = [...document.querySelectorAll("#messages-list .message")].find(m => m.textContent.includes(text)); el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; }, text);
+    const finger = async (text, dx, dy = 0, steps = 12) => { await centre(text); await sleep(600); const c = await centre(text); await sleep(300); await tp("touchStart", c.x, c.y); for (let i = 1; i <= steps; i++) { await tp("touchMove", c.x + dx * i / steps, c.y + dy * i / steps); await sleep(16); } const moved = await ph.page.evaluate((text) => [...document.querySelectorAll("#messages-list .message")].find(m => m.textContent.includes(text)).style.transform, text); await tp("touchEnd", c.x + dx, c.y + dy); await sleep(150); return moved; };
+    const ctxText = () => ph.page.textContent("#composer-context").catch(() => "");
+    const top0 = await ph.page.$eval("#messages-list", e => e.scrollTop);
+    const moved = await finger("real finger reply", 130);
+    check(`[${lang}] real finger: the bubble follows the finger to the right`, /translateX\(/.test(moved), moved);
+    check(`[${lang}] real finger: swiping right starts the reply`, await until(async () => /real finger reply/.test(await ctxText())), await ctxText());
+    check(`[${lang}] real finger: the chat did not scroll sideways or jump`, await ph.page.$eval("#messages-list", e => e.scrollLeft === 0) && (await ph.page.evaluate(() => document.documentElement.scrollLeft + document.body.scrollLeft)) === 0);
+    await ph.page.click("#ctx-cancel");
+    check(`[${lang}] real finger: the reply box can be closed`, await until(async () => await ph.page.$eval("#composer-context", e => e.classList.contains("hidden"))));
+    await finger("real finger reply", 30);
+    check(`[${lang}] real finger: a short drag does not reply`, await ph.page.$eval("#composer-context", e => e.classList.contains("hidden")));
+    const before = await ph.page.$eval("#messages-list", e => e.scrollTop);
+    await finger("filler 12", 5, -200);
+    const after = await ph.page.$eval("#messages-list", e => e.scrollTop);
+    check(`[${lang}] real finger: a vertical swipe still scrolls the chat and does not reply`, after !== before && await ph.page.$eval("#composer-context", e => e.classList.contains("hidden")), `${before} -> ${after}`);
+    if (lang === "fa" && process.env.SHOT_DIR) { await finger("real finger reply", 70).catch(() => {}); }
+    check(`[${lang}] real finger: no JavaScript errors`, ph.errors.length === 0, ph.errors.join(" | "));
+    await ph.ctx.close();
   }
 
   // ================================================================ old database (migration not applied yet)
