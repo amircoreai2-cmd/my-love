@@ -58,7 +58,8 @@ function setPage(page) {
 function friendlyError(error) {
   console.error(error);
   const msg = error?.message || "";
-  if (/failed to fetch|networkerror|load failed/i.test(msg)) return t("err.network");
+  if (/failed to fetch|networkerror|load failed|^network$/i.test(msg)) return t("err.network");
+  if (error?.status === 413 || /maximum allowed size|payload too large/i.test(msg)) return t("upload.tooBig");
   return msg || t("err.generic");
 }
 
@@ -248,8 +249,7 @@ async function toJpeg(file, { square, maxW, maxH }) {
 }
 async function uploadBlob(blob, folder, name) {
   const path = `${appState.coupleId}/${folder}/${name}.jpg`;
-  const { error } = await appState.supabase.storage.from(BUCKET).upload(path, blob, { cacheControl: "3600", upsert: false, contentType: "image/jpeg" });
-  if (error) throw error;
+  await putObject(path, blob, "image/jpeg", name + ".jpg");
   return path;
 }
 function say(id, text, ok = true) { const el = $(id); el.textContent = text; el.className = `set-msg ${text ? (ok ? "ok" : "bad") : ""}`; }
@@ -694,6 +694,65 @@ async function signedUrlsFor(paths) {
   }
   return Promise.all(paths.map(p => signedUrl(p)));
 }
+/* ---- uploads: a progress card for every upload, faster photos, a safe fallback ---- */
+const uploadsActive = new Set();
+window.addEventListener("beforeunload", (e) => { if (uploadsActive.size) { e.preventDefault(); e.returnValue = ""; } });
+function trayItem(name, size) {
+  const tray = $("upload-tray"); const el = document.createElement("div"); el.className = "up-item";
+  el.innerHTML = `<span class="up-ico" aria-hidden="true">${fileIcon("", name)}</span><div class="up-body"><div class="up-top"><b dir="auto"></b><span class="up-pct">0%</span></div><div class="up-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><small class="up-sub"></small></div>`;
+  el.querySelector("b").textContent = name; tray.appendChild(el);
+  const bar = el.querySelector(".up-bar"), fill = el.querySelector(".up-bar i"), pct = el.querySelector(".up-pct"), sub = el.querySelector(".up-sub");
+  const token = {};
+  uploadsActive.add(token);
+  const api = {
+    prep(text) { sub.textContent = text; fill.style.width = "0%"; el.classList.add("indeterminate"); },
+    set(loaded, total) { el.classList.remove("indeterminate"); const p = total ? Math.min(100, Math.round(loaded / total * 100)) : 0; fill.style.width = p + "%"; pct.textContent = p + "%"; bar.setAttribute("aria-valuenow", p); sub.textContent = `${prettySize(loaded)} / ${prettySize(total || size)}`; },
+    done() { uploadsActive.delete(token); el.classList.remove("indeterminate"); el.classList.add("ok"); fill.style.width = "100%"; pct.textContent = "✓"; sub.textContent = t("up.done"); setTimeout(() => el.remove(), 900); },
+    fail() { uploadsActive.delete(token); el.classList.remove("indeterminate"); el.classList.add("bad"); pct.textContent = "✕"; sub.textContent = t("up.failed"); setTimeout(() => el.remove(), 4000); }
+  };
+  return api;
+}
+// XMLHttpRequest is the only browser API that reports how much of an upload has left the phone. Same request the Supabase library makes.
+function xhrUpload(path, body, contentType, onProgress) {
+  return new Promise(async (resolve, reject) => {
+    const { data: { session } } = await appState.supabase.auth.getSession();
+    const token = session?.access_token; if (!token) { reject(new Error("no session")); return; }
+    const fd = new FormData(); fd.append("cacheControl", "3600"); fd.append("", new Blob([body], { type: contentType }));
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`); xhr.setRequestHeader("apikey", SUPABASE_PUBLISHABLE_KEY); xhr.setRequestHeader("x-upsert", "false");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    xhr.onload = () => { if (xhr.status >= 200 && xhr.status < 300) resolve(); else { let m = ""; try { m = JSON.parse(xhr.responseText).message || ""; } catch { /* not json */ } const err = new Error(m || `HTTP ${xhr.status}`); err.status = xhr.status; reject(err); } };
+    xhr.onerror = () => reject(new Error("network")); xhr.ontimeout = () => reject(new Error("network")); xhr.timeout = 30 * 60 * 1000;
+    xhr.send(fd);
+  });
+}
+async function putObject(path, body, contentType, label) {
+  const size = body.size || 0, ui = trayItem(label, size);
+  try {
+    try { await xhrUpload(path, body, contentType, (l, tot) => ui.set(l, tot)); }
+    catch (e) {
+      if (e.status === 413) throw e;                                   // too big: a second try cannot help
+      ui.set(0, size);                                                 // anything else: one more try with the library itself (no live percentage)
+      const { error } = await appState.supabase.storage.from(BUCKET).upload(path, body, { cacheControl: "3600", upsert: false, contentType });
+      if (error && !/already exists|duplicate/i.test(error.message || "")) throw error;
+    }
+    ui.done();
+  } catch (e) { ui.fail(); throw e; }
+}
+// Big phone photos (12 MP and more) are re-saved at 2560 px: still sharp on any screen, and a quarter of the size, so they send much faster.
+const sentMeta = new WeakMap();
+async function shrinkPhoto(file) {
+  try {
+    if (file.type !== "image/jpeg" || file.size < 1.5 * 1024 * 1024 || !window.createImageBitmap) return file;
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas"); canvas.width = Math.round(bmp.width * k); canvas.height = Math.round(bmp.height * k);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height); if (bmp.close) bmp.close();
+    const blob = await new Promise(ok => canvas.toBlob(ok, "image/jpeg", 0.86));
+    return blob && blob.size < file.size * 0.9 ? new File([blob], file.name, { type: "image/jpeg", lastModified: file.lastModified }) : file;
+  } catch { return file; }
+}
 // Uploads ANY file. Returns the storage path (the original name, type and size are kept next to it, see fileMeta()).
 async function uploadFile(file, folder, { imagesOnly = false } = {}) {
   if (!file) return null;
@@ -701,14 +760,16 @@ async function uploadFile(file, folder, { imagesOnly = false } = {}) {
   const raw = file.name.includes(".") ? file.name.split(".").pop() : "";
   const ext = (raw.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10)) || "bin";
   const path = `${appState.coupleId}/${folder}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await appState.supabase.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: cleanType(file) });
-  if (error) throw error;
+  const body = imagesOnly ? file : await shrinkPhoto(file);
+  sentMeta.set(file, { size: body.size, type: cleanType(body) });
+  await putObject(path, body, cleanType(body), file.name);
   return path;
 }
 // What is saved next to the file path in the table (the name and size are only saved once migration 006 is in place).
 function fileMeta(file) {
-  const m = { media_type: cleanType(file) };
-  if (appState.files) { m.media_name = file.name.slice(0, 200) || null; m.media_size = file.size; }
+  const sent = sentMeta.get(file) || { size: file.size, type: cleanType(file) };
+  const m = { media_type: sent.type };
+  if (appState.files) { m.media_name = file.name.slice(0, 200) || null; m.media_size = sent.size; }
   return m;
 }
 // Files are downloaded, never opened inside the app.
