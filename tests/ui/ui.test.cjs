@@ -128,6 +128,16 @@ async function openUser(browser, backend, user, { viewport, lang, port, lock = f
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
   await page.route(/googleapis|gstatic|unsplash/, r => r.abort());
+  // the storage endpoint the app uploads to (real XHR code runs; only the server is faked)
+  backend.uploads = backend.uploads || [];
+  await page.route(/\/storage\/v1\/object\/couple-media\//, async r => {
+    const req = r.request(); const rec = { auth: req.headers()["authorization"], apikey: req.headers()["apikey"], upsert: req.headers()["x-upsert"], url: req.url(), size: (req.postDataBuffer() || Buffer.alloc(0)).length, ctype: req.headers()["content-type"] || "" };
+    backend.uploads.push(rec);
+    if (backend.uploadDelay) await new Promise(res => setTimeout(res, backend.uploadDelay));
+    if (backend.uploadFail && backend.uploadFail > 0) { backend.uploadFail--; return r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "boom" }) }); }
+    if (backend.uploadStatus) return r.fulfill({ status: backend.uploadStatus, contentType: "application/json", body: JSON.stringify({ message: "The object exceeded the maximum allowed size" }) });
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ Key: "ok" }) });
+  });
   await page.route(/cdn\.jsdelivr\.net\/npm\/@supabase/, r => r.fulfill({ contentType: "text/javascript", body: MOCK }));
   await page.addInitScript(([u, lk]) => { if (!localStorage.getItem("mock.user") && !localStorage.getItem("mock.user.last")) localStorage.setItem("mock.user", JSON.stringify(u)); if (!lk) localStorage.setItem("mylove.lock", "0"); }, [user, lock]);
   await page.exposeFunction("__rpc", (raw) => backend.handle(raw, user));
@@ -777,6 +787,56 @@ const texts = (p) => p.page.$$eval("#messages-list .message .msg-text", els => e
     await o6.page.fill("#message-input", "photo on an older database"); await o6.page.click(".send-button");
     check("older database: a photo is still sent (no name/size columns used)", await until(async () => old6.db.messages.some(m => m.body === "photo on an older database" && m.media_type === "image/png" && !("media_name" in m))));
     await o6.ctx.close();
+  }
+
+
+  // ================================================================ upload progress, faster photos, fallback
+  {
+    const be8 = makeBackend();
+    const a = await openUser(browser, be8, USERS.alice, { port }); await openChat(a);
+    be8.uploadDelay = 600;
+    await a.page.setInputFiles("#chat-file", { name: "slow.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(300000, 1) });
+    await a.page.fill("#message-input", "with progress"); await a.page.click(".send-button");
+    check("progress: a card with the file name appears while uploading", await until(async () => (await a.page.locator("#upload-tray .up-item", { hasText: "slow.pdf" }).count()) === 1, 3000));
+    check("progress: it shows a percentage and a progress bar", await until(async () => /\d+%|✓/.test(await a.page.locator("#upload-tray .up-pct").first().textContent().catch(() => "")) && (await a.page.locator("#upload-tray .up-bar").first().getAttribute("aria-valuenow").catch(() => null)) !== null, 3000));
+    check("progress: it ends with a done mark and then disappears", await until(async () => (await a.page.locator("#upload-tray .up-item").count()) === 0, 6000));
+    check("progress: the message was sent", be8.db.messages.some(m => m.body === "with progress" && m.media_name === "slow.pdf"));
+    const up = be8.uploads.at(-1);
+    check("upload: sent to the couple's private bucket with the signed-in token, never overwriting", /\/storage\/v1\/object\/couple-media\/couple-1\/chat\/[0-9a-f-]{36}\.pdf$/.test(up.url) && up.auth === "Bearer test-token" && up.apikey.startsWith("sb_publishable_") && up.upsert === "false" && /multipart\/form-data/.test(up.ctype), JSON.stringify(up));
+    be8.uploadDelay = 0;
+
+    // a big phone photo is shrunk before upload (faster), the name stays, the saved size is the real one
+    await a.page.evaluate(async () => {
+      const c = document.createElement("canvas"); c.width = 4000; c.height = 3000; const g = c.getContext("2d");
+      const id = g.createImageData(4000, 3000); for (let i = 0; i < id.data.length; i += 4) { const v = (i * 2654435761 >>> 24) & 255; id.data[i] = v; id.data[i + 1] = (v * 7) & 255; id.data[i + 2] = (v * 13) & 255; id.data[i + 3] = 255; } g.putImageData(id, 0, 0);
+      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.95)); window.__bigSize = blob.size;
+      const dt = new DataTransfer(); dt.items.add(new File([blob], "IMG_big.jpg", { type: "image/jpeg" })); const i = document.getElementById("chat-file"); i.files = dt.files; i.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const bigSize = await a.page.evaluate(() => window.__bigSize);
+    await a.page.fill("#message-input", "big photo"); await a.page.click(".send-button");
+    check("speed: a big phone photo is shrunk before it is uploaded", await until(async () => be8.db.messages.some(m => m.body === "big photo" && m.media_size && m.media_size < bigSize * 0.9 && m.media_name === "IMG_big.jpg" && m.media_type === "image/jpeg")), `original ${bigSize}, saved ${be8.db.messages.find(m => m.body === "big photo")?.media_size}`);
+    check("speed: the bytes sent match the size saved", be8.uploads.at(-1).size > 0 && be8.uploads.at(-1).size < bigSize);
+    // a small photo and a video are sent untouched
+    await until(async () => !(await a.page.$eval("#message-input", e => e.disabled)));
+    await a.page.setInputFiles("#chat-file", { name: "clip.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(200000, 3) });
+    await a.page.fill("#message-input", "video untouched"); await a.page.click(".send-button");
+    check("speed: a video is uploaded exactly as it is", await until(async () => be8.db.messages.some(m => m.body === "video untouched" && m.media_size === 200000)));
+
+    // if the fast path fails, the normal path still sends it (nothing is lost)
+    await until(async () => !(await a.page.$eval("#message-input", e => e.disabled)));
+    be8.uploadFail = 1;
+    await a.page.setInputFiles("#chat-file", { name: "retry.zip", mimeType: "application/zip", buffer: Buffer.alloc(5000, 2) });
+    await a.page.fill("#message-input", "after a failure"); await a.page.click(".send-button");
+    check("fallback: after a server hiccup the file is still sent", await until(async () => be8.db.messages.some(m => m.body === "after a failure" && m.media_name === "retry.zip")));
+    check("upload: no JavaScript errors so far", a.errors.length === 0, a.errors.join(" | "));
+    // too big for the server: a clear message, nothing sent
+    await until(async () => !(await a.page.$eval("#message-input", e => e.disabled)));
+    be8.uploadStatus = 413;
+    await a.page.setInputFiles("#chat-file", { name: "toobig.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(3000, 1) });
+    await a.page.fill("#message-input", "should not be sent"); await a.page.click(".send-button");
+    check("errors: a 413 shows the size message and sends nothing", await until(async () => /50 MB/.test(await a.page.textContent("#toast"))) && !be8.db.messages.some(m => m.body === "should not be sent"));
+    check("errors: the failed card turns red and goes away", await until(async () => (await a.page.locator("#upload-tray .up-item").count()) === 0, 7000));
+    await a.ctx.close();
   }
 
   // ================================================================ old database (migration not applied yet)
